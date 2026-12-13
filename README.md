@@ -14,7 +14,7 @@
 
 The packaged app bundles the bridge, Python, and the MCP dependencies. It requires an Apple Silicon Mac with macOS 13 or later. Close the window after connecting, or use **Pause Sync** to stop the background job until you start it again.
 
-To build the app from this checkout, run `./macos/build-app.sh` on a Mac with Go, Apple’s build tools, `uv`, and a `uv`-managed Python 3.11 (`uv python install 3.11`). The build is for the build Mac’s architecture. The resulting app is locally signed. For direct distribution, sign it with Developer ID and notarize the final download with Apple.
+To build the app and ZIP from this checkout, run `./macos/build-app.sh` on a Mac with Go, Apple’s build tools, `uv`, and a `uv`-managed Python 3.11 (`uv python install 3.11`). The build matches the build Mac’s architecture. The script extracts the ZIP and verifies the app’s signature before writing the release files. To build for direct distribution, set `WHATSAPP_MAC_SIGN_IDENTITY` to the Developer ID Application identity and `WHATSAPP_MAC_NOTARY_PROFILE` to a configured `notarytool` keychain profile. The script signs, notarizes, and checks the extracted app with Gatekeeper. Without those settings it produces a locally signed preview.
 
 ### Run from source
 
