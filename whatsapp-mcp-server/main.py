@@ -41,7 +41,7 @@ class BridgeServer(FastMCP):
         return result
 
 
-mcp = BridgeServer("whatsapp")
+mcp = BridgeServer("personal-messages")
 
 MessageType = Literal["whatsapp", "imessage"]
 

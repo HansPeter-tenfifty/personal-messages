@@ -7,4 +7,4 @@ mkdir -p "$destination"
 staging=$(mktemp -d "${TMPDIR:-/tmp}/whatsapp-claude.XXXXXXXX")
 trap 'rm -rf -- "$staging"' EXIT
 cp "$root/claude/manifest.json" "$root/claude/server.cjs" "$root/LICENSE" "$staging/"
-npx --yes @anthropic-ai/mcpb@2.1.2 pack "$staging" "$destination/WhatsApp-Bridge.mcpb"
+npx --yes @anthropic-ai/mcpb@2.1.2 pack "$staging" "$destination/Personal-Messages.mcpb"

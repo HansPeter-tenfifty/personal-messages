@@ -1,6 +1,6 @@
 {
   "name": "whatsapp-local",
-  "interface": {"displayName": "WhatsApp Local"},
+  "interface": {"displayName": "Personal Messages Local"},
   "plugins": [
     {
       "name": "whatsapp-bridge",

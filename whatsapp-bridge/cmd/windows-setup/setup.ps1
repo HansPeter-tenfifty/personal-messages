@@ -10,7 +10,7 @@ $taskName = 'WhatsApp Bridge ' + $identity.User.Value
 $qrPath = Join-Path $store 'pairing-qr.png'
 
 $form = New-Object Windows.Forms.Form
-$form.Text = 'WhatsApp Bridge'
+$form.Text = 'Personal Messages'
 $form.ClientSize = [Drawing.Size]::new(390, 430)
 $form.StartPosition = 'CenterScreen'
 $form.FormBorderStyle = 'FixedDialog'
@@ -91,7 +91,7 @@ $toggle.Add_Click({
         } else {
             $bridge = Join-Path $runtime 'whatsapp-bridge.exe'
             if (!(Test-Path -LiteralPath $bridge) -or !(Test-Path -LiteralPath (Join-Path $runtime 'python\python.exe'))) {
-                throw 'Extract the whole ZIP before opening WhatsApp Bridge.exe.'
+                throw 'Extract the whole ZIP before opening Personal Messages.exe.'
             }
             New-Item -ItemType Directory -Force -Path $store | Out-Null
             [IO.File]::WriteAllText((Join-Path $data 'runtime-path.txt'), $runtime)
@@ -107,7 +107,7 @@ $toggle.Add_Click({
             Start-ScheduledTask -TaskName $taskName
         }
     } catch {
-        [Windows.Forms.MessageBox]::Show($_.Exception.Message, 'WhatsApp Bridge') | Out-Null
+        [Windows.Forms.MessageBox]::Show($_.Exception.Message, 'Personal Messages') | Out-Null
     } finally {
         $toggle.Enabled = $true
         Update-View

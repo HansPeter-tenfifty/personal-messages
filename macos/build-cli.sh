@@ -2,7 +2,7 @@
 set -euo pipefail
 
 if [[ $# != 2 ]]; then
-    echo 'Usage: build-cli.sh <built WhatsApp Bridge.app> <output tar.gz>' >&2
+    echo 'Usage: build-cli.sh <built Personal Messages.app> <output tar.gz>' >&2
     exit 2
 fi
 
@@ -17,7 +17,7 @@ fi
 
 work_dir=$(mktemp -d "${TMPDIR:-/tmp}/whatsapp-cli.XXXXXXXX")
 trap 'rm -rf -- "$work_dir"' EXIT
-payload="$work_dir/whatsapp-bridge-cli"
+payload="$work_dir/personal-messages-cli"
 resources="$app/Contents/Resources"
 mkdir "$payload"
 for component in python whatsapp-bridge LICENSE; do
@@ -32,7 +32,7 @@ cp "$root/Start WhatsApp.command" "$payload/"
 /bin/bash -n "$payload/Start WhatsApp.command"
 "$payload/python/bin/python3" -B -c 'import mcp, requests, sqlite3, ssl'
 
-COPYFILE_DISABLE=1 /usr/bin/tar -czf "$work_dir/release.tar.gz" -C "$work_dir" whatsapp-bridge-cli
+COPYFILE_DISABLE=1 /usr/bin/tar -czf "$work_dir/release.tar.gz" -C "$work_dir" personal-messages-cli
 /usr/bin/tar -tzf "$work_dir/release.tar.gz" | awk '/(^|\/)(__MACOSX|\._[^\/]*|store|messages\.db|whatsapp\.db)(\/|$)/ { bad=1 } END { exit bad }'
 mv "$work_dir/release.tar.gz" "$archive"
 /usr/bin/shasum -a 256 "$archive"

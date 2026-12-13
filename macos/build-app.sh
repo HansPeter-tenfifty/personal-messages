@@ -5,11 +5,11 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 destination="${1:-$root/dist}"
 mkdir -p "$destination"
 destination=$(cd "$destination" && pwd -P)
-app="$destination/WhatsApp Bridge.app"
+app="$destination/Personal Messages.app"
 arch=$(/usr/bin/uname -m)
 case "$arch" in
-    arm64) archive="$destination/WhatsApp-Bridge-macOS-Apple-Silicon.zip" ;;
-    x86_64) archive="$destination/WhatsApp-Bridge-macOS-Intel.zip" ;;
+    arm64) archive="$destination/Personal-Messages-macOS-Apple-Silicon.zip" ;;
+    x86_64) archive="$destination/Personal-Messages-macOS-Intel.zip" ;;
     *) echo "Unsupported Mac architecture: $arch" >&2; exit 1 ;;
 esac
 signing_identity="${WHATSAPP_MAC_SIGN_IDENTITY:--}"
@@ -25,7 +25,7 @@ fi
 
 build_dir=$(mktemp -d "${TMPDIR:-/tmp}/whatsapp-app.XXXXXXXX")
 trap 'rm -rf -- "$build_dir"' EXIT
-staged_app="$build_dir/WhatsApp Bridge.app"
+staged_app="$build_dir/Personal Messages.app"
 resources="$staged_app/Contents/Resources"
 mkdir -p "$staged_app/Contents/MacOS" "$resources/whatsapp-bridge" "$resources/whatsapp-mcp-server"
 
@@ -59,10 +59,10 @@ cat > "$staged_app/Contents/Info.plist" <<'PLIST'
 <plist version="1.0"><dict>
   <key>CFBundleExecutable</key><string>WhatsAppBridge</string>
   <key>CFBundleIdentifier</key><string>com.tenfifty.whatsapp-bridge</string>
-  <key>CFBundleName</key><string>WhatsApp Bridge</string>
+  <key>CFBundleName</key><string>Personal Messages</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.1.6</string>
-  <key>CFBundleVersion</key><string>7</string>
+  <key>CFBundleShortVersionString</key><string>0.1.10</string>
+  <key>CFBundleVersion</key><string>11</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
@@ -90,10 +90,10 @@ release_zip="$build_dir/release.zip"
 expanded="$build_dir/expanded"
 mkdir "$expanded"
 /usr/bin/unzip -q "$release_zip" -d "$expanded"
-/usr/bin/codesign --verify --deep --strict "$expanded/WhatsApp Bridge.app"
+/usr/bin/codesign --verify --deep --strict "$expanded/Personal Messages.app"
 if [[ -n "$notary_profile" ]]; then
-    /usr/bin/xcrun stapler validate "$expanded/WhatsApp Bridge.app"
-    /usr/sbin/spctl --assess --type execute "$expanded/WhatsApp Bridge.app"
+    /usr/bin/xcrun stapler validate "$expanded/Personal Messages.app"
+    /usr/sbin/spctl --assess --type execute "$expanded/Personal Messages.app"
 fi
 
 mv "$staged_app" "$app"

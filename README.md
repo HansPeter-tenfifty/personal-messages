@@ -1,4 +1,4 @@
-# Messages Bridge
+# Personal Messages
 
 Search your WhatsApp chats and send messages from **ChatGPT**, **Claude Desktop**, or both. You can also read iMessage and SMS on your Mac.
 
@@ -22,18 +22,18 @@ Follow the prompts. When the installer finishes, run the commands it prints unde
 brew --version
 ```
 
-### 2. Install Messages Bridge
+### 2. Install Personal Messages
 
 In the same Terminal window, run this command.
 
 ```bash
-brew install HP2706/whatsapp/messages-bridge
+brew install HP2706/whatsapp/personal-messages
 ```
 
 ### 3. Start the bridge and pair your phone
 
 ```bash
-messages-bridge start
+personal-messages start
 ```
 
 On your phone, open **WhatsApp → Linked Devices → Link a Device**. Scan the QR code in Terminal. Wait for **WhatsApp is connected**. If you already paired this Mac, it reconnects automatically.
@@ -47,20 +47,20 @@ Follow the instructions for the app you use. If you use both, complete both sect
 1. Run the following command in Terminal.
 
    ```bash
-   messages-bridge register-chatgpt
+   personal-messages register-chatgpt
    ```
 
 2. Quit ChatGPT with **Command + Q** and reopen it.
-3. Go to **Work → Plugins → WhatsApp Local → WhatsApp Bridge → Install**.
+3. Go to **Work → Plugins → Personal Messages Local → Personal Messages → Install**.
 
 #### Claude Desktop
 
-1. [Download the WhatsApp Bridge extension](https://github.com/HansPeter-tenfifty/whatsapp-mcp/releases/download/v0.1.6/WhatsApp-Bridge.mcpb). Leave the file as `WhatsApp-Bridge.mcpb`.
+1. [Download the Personal Messages extension](https://github.com/HansPeter-tenfifty/personal-messages/releases/download/v0.1.10/Personal-Messages.mcpb). Leave the file as `Personal-Messages.mcpb`.
 2. Open **Claude → Settings → Desktop app** and click **Manage** beside **Extensions**.
 3. Open **Advanced settings → Install Extension**, select the downloaded file, and follow the prompts.
-4. Open a new chat and check **+ → Connectors** for **WhatsApp Bridge**.
+4. Open a new chat and check **+ → Connectors** for **Personal Messages**.
 
-The extension was published with 0.1.6 and uses your current Homebrew installation. [Claude’s extension guide](https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers-on-claude-desktop) covers older settings layouts and workspace restrictions.
+The extension uses your current Homebrew installation. [Claude’s extension guide](https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers-on-claude-desktop) covers older settings layouts and workspace restrictions.
 
 ### 5. Check that it works
 
@@ -75,7 +75,7 @@ You can close Terminal. WhatsApp sync continues in the background.
 On macOS 14 or later, run this in Terminal and choose **Allow Reading** to enable Messages and contact names.
 
 ```bash
-messages-bridge setup-imessage
+personal-messages setup-imessage
 ```
 
 Try this in a new chat in either app.
@@ -84,49 +84,51 @@ Try this in a new chat in either app.
 
 If a conversation has no name, the bridge can match it by phone number across apps. If several people match, use a full name or phone number including the country code.
 
-**Only using Apple Messages in ChatGPT?** Complete steps 1 and 2, run `messages-bridge setup-imessage`, then follow the ChatGPT instructions in step 4. You can skip pairing.
+**Only using Apple Messages in ChatGPT?** Complete steps 1 and 2, run `personal-messages setup-imessage`, then follow the ChatGPT instructions in step 4. You can skip pairing.
 
 ## Update an existing installation
 
-If you installed the bridge under its original name, run `brew update && whatsapp-bridge update` once to get the new command. Both names use the same installation. The desktop plugin and extension still appear as **WhatsApp Bridge**.
+If you used `messages-bridge` or `whatsapp-bridge`, run `brew update && whatsapp-bridge update` once. Both older commands still work. Your pairing and history stay in the original data folder.
+
+To refresh the desktop labels, run `personal-messages register-chatgpt` and restart ChatGPT, or install the updated Claude extension from step 4.
 
 For future updates, run the following command.
 
 ```bash
-brew update && messages-bridge update
+brew update && personal-messages update
 ```
 
-Open a new chat in the app you use. Your pairing and synced history carry over. If you approved Messages before contact names were included, run `messages-bridge setup-imessage` once more.
+Open a new chat in the app you use. If you approved Messages before contact names were included, run `personal-messages setup-imessage` once more.
 
 ## Troubleshooting
 
 | Problem | What to do |
 | --- | --- |
-| WhatsApp Local is missing | Run `messages-bridge register-chatgpt`, then quit and reopen ChatGPT. |
-| No WhatsApp messages yet | Run `messages-bridge status`. If stopped, run `messages-bridge start`. The first sync can take a few minutes. |
+| Personal Messages Local is missing | Run `personal-messages register-chatgpt`, then quit and reopen ChatGPT. |
+| No WhatsApp messages yet | Run `personal-messages status`. If stopped, run `personal-messages start`. The first sync can take a few minutes. |
 | macOS blocks Messages | In **System Settings → Privacy & Security → Full Disk Access**, allow the app running the plugin. Quit and reopen that app. |
-| Names are missing | Check `messages-bridge imessage-status`. If it says `needs-contact-approval`, run `messages-bridge setup-imessage`. Check that Contacts are synced to this Mac. |
+| Names are missing | Check `personal-messages imessage-status`. If it says `needs-contact-approval`, run `personal-messages setup-imessage`. Check that Contacts are synced to this Mac. |
 
 ## Privacy and controls
 
 WhatsApp sync runs in the background. The paired session and synced history stay in `~/Library/Application Support/WhatsApp Bridge`. The assistant receives the results of tool calls, which can include private messages and attachments. Review requests to send messages or share files.
 
-Run `messages-bridge stop` to pause WhatsApp sync or before uninstalling. Run `messages-bridge disable-imessage` to turn off Apple Messages access. Apple Messages is read-only.
+Run `personal-messages stop` to pause WhatsApp sync or before uninstalling. Run `personal-messages disable-imessage` to turn off Apple Messages access. Apple Messages is read-only.
 
 <details>
 <summary>Other clients and developer setup</summary>
 
-The [latest release](https://github.com/HansPeter-tenfifty/whatsapp-mcp/releases/latest) ships the Homebrew package for Apple Silicon. The package requires macOS 13 or later. [Homebrew](https://brew.sh/) recommends a supported macOS version for a fresh installation.
+The [latest release](https://github.com/HansPeter-tenfifty/personal-messages/releases/latest) ships the Homebrew package for Apple Silicon. The package requires macOS 13 or later. [Homebrew](https://brew.sh/) recommends a supported macOS version for a fresh installation.
 
 ### Windows
 
-Extract **WhatsApp-Bridge-Windows-x64.zip** to a folder you plan to keep. Open **WhatsApp Bridge.exe**, click **Start Sync**, and scan the code from WhatsApp’s **Linked Devices → Link a Device** menu. Keep the whole extracted folder together. The ZIP includes the bridge and its Python runtime.
+Extract **Personal-Messages-Windows-x64.zip** to a folder you plan to keep. Open **Personal Messages.exe**, click **Start Sync**, and scan the code from WhatsApp’s **Linked Devices → Link a Device** menu. Keep the whole extracted folder together. The ZIP includes the bridge and its Python runtime.
 
 After setup, Windows Task Scheduler starts the bridge when you sign in. Use **Pause Sync** in the app to stop it and disable startup until you resume. Closing the window keeps the task running. Chats and the paired session are stored in `%LOCALAPPDATA%\WhatsApp Bridge`.
 
 ### Connect Claude Desktop on Windows
 
-Start the bridge app and pair WhatsApp first. In Claude Desktop, open **Settings → Desktop app → Extensions → Manage**. Under **Advanced settings**, choose **Install Extension** and select `WhatsApp-Bridge.mcpb`. Then look for **WhatsApp Bridge** under **+ → Connectors** in a chat. Existing workspace policies may control which desktop extensions can be installed.
+Start the bridge app and pair WhatsApp first. In Claude Desktop, open **Settings → Desktop app → Extensions → Manage**. Under **Advanced settings**, choose **Install Extension** and select `Personal-Messages.mcpb`. Then look for **Personal Messages** under **+ → Connectors** in a chat. Existing workspace policies may control which desktop extensions can be installed.
 
 The extension connects to the same bridge and database as the standalone app. If you also use ChatGPT, pair your WhatsApp account only once.
 
@@ -141,7 +143,7 @@ Install Go, Xcode Command Line Tools, and `uv`. Open **Start WhatsApp.command** 
 Install Python with `uv python install 3.11`. Run `./macos/build-app.sh` to build the app and ZIP for the current architecture. For a notarized build, set `WHATSAPP_MAC_SIGN_IDENTITY` and `WHATSAPP_MAC_NOTARY_PROFILE`. Otherwise the build is locally signed.
 
 ```bash
-./macos/build-cli.sh 'dist/WhatsApp Bridge.app' dist/WhatsApp-Bridge-macOS-Apple-Silicon-cli.tar.gz
+./macos/build-cli.sh 'dist/Personal Messages.app' dist/Personal-Messages-macOS-Apple-Silicon-cli.tar.gz
 ```
 
 ### MCP Tools

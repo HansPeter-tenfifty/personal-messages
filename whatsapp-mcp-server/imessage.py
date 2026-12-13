@@ -13,13 +13,13 @@ SUPPORT = Path.home() / "Library/Application Support/WhatsApp Bridge"
 CONSENT = SUPPORT / "imessage-enabled"
 CONTACT_NAMES = SUPPORT / "contact-names-enabled"
 IMSG = Path(__file__).resolve().parent / "imsg-runtime" / "imsg"
-SETUP = "Run whatsapp-bridge setup-imessage in Terminal to enable Apple Messages."
+SETUP = "Run personal-messages setup-imessage in Terminal to enable Apple Messages."
 PERMISSIONS = (
     "Allow the app running this tool (such as ChatGPT Desktop) to read Messages in "
     "System Settings → Privacy & Security → Full Disk Access, then reopen that app."
 )
 DIALOG = (
-    'display dialog "Allow WhatsApp Bridge to read iMessage and SMS on this Mac '
+    'display dialog "Allow Personal Messages to read iMessage and SMS on this Mac '
     'and use your local Contacts to show names and find people? '
     'Messages you request in ChatGPT or Claude will be returned to that app." '
     'with title "Apple Messages and Contacts" buttons {"Not Now", "Allow Reading"} '
@@ -123,7 +123,7 @@ def matching_people(chats: list[dict[str, Any]], query: str) -> dict[str, str]:
 def missing_match(chats: list[dict[str, Any]]) -> ValueError:
     message = "No matching Apple Messages conversation. Try a full phone number including country code."
     if not CONTACT_NAMES.is_file():
-        message += " Contact-name lookup is disabled. Run whatsapp-bridge setup-imessage to enable it."
+        message += " Contact-name lookup is disabled. Run personal-messages setup-imessage to enable it."
     elif not any(not row.get("is_group") and row.get("contact_name") for row in chats):
         message += " Contact lookup is enabled but returned no direct contact names."
     return ValueError(message)

@@ -193,7 +193,7 @@ case "${1:-start}" in
         fi
         if [[ "${1:-}" == setup-chatgpt ]]; then
             register_chatgpt
-            echo 'Quit and reopen ChatGPT desktop. Open Work → Plugins → WhatsApp Local, then install WhatsApp Bridge.'
+            echo 'Quit and reopen ChatGPT desktop. Open Work → Plugins → Personal Messages Local, then install Personal Messages.'
         fi
         ;;
     stop)

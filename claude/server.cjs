@@ -25,7 +25,7 @@ try {
   accessSync(executable, constants.X_OK);
   const server = spawn(executable, args, { env, stdio: 'inherit', windowsHide: true });
   server.on('error', () => {
-    console.error('WhatsApp Bridge could not start its MCP server. Reopen the bridge app and click Start Sync.');
+    console.error('Personal Messages could not start its MCP server. Reopen the bridge app and click Start Sync.');
     process.exitCode = 1;
   });
   for (const signal of ['SIGINT', 'SIGTERM']) {
@@ -33,6 +33,6 @@ try {
   }
   server.on('exit', (code) => { process.exitCode = code ?? 1; });
 } catch {
-  console.error('Open the WhatsApp Bridge app and click Start Sync before using this extension.');
+  console.error('Open the Personal Messages app and click Start Sync before using this extension.');
   process.exitCode = 1;
 }

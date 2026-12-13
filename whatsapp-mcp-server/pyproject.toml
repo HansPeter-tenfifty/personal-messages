@@ -1,7 +1,7 @@
 [project]
-name = "whatsapp-mcp-server"
-version = "0.1.0"
-description = "Add your description here"
+name = "personal-messages"
+version = "0.1.10"
+description = "Local MCP server for WhatsApp, iMessage and SMS"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [

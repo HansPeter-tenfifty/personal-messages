@@ -5,7 +5,7 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 destination="${1:-$root/dist}"
 mkdir -p "$destination"
 destination=$(cd "$destination" && pwd -P)
-archive="$destination/WhatsApp-Bridge-Windows-x64.zip"
+archive="$destination/Personal-Messages-Windows-x64.zip"
 if [[ -e "$archive" ]]; then
     echo "Choose an output folder without an existing Windows ZIP." >&2
     exit 1
@@ -13,7 +13,7 @@ fi
 
 build_dir=$(mktemp -d "${TMPDIR:-/tmp}/whatsapp-windows.XXXXXXXX")
 trap 'rm -rf -- "$build_dir"' EXIT
-package="$build_dir/WhatsApp Bridge"
+package="$build_dir/Personal Messages"
 mkdir -p "$package/whatsapp-mcp-server"
 
 python_archive='cpython-3.11.18%2B20261211-x86_64-pc-windows-msvc-install_only_stripped.tar.gz'
@@ -39,10 +39,10 @@ cp "$root/LICENSE" "$package/"
     cd "$root/whatsapp-bridge"
     export GOOS=windows GOARCH=amd64 CGO_ENABLED=0 GOMAXPROCS=2
     go build -p 2 -trimpath -ldflags '-H windowsgui' -o "$package/whatsapp-bridge.exe" .
-    go build -p 2 -trimpath -ldflags '-H windowsgui' -o "$package/WhatsApp Bridge.exe" ./cmd/windows-setup
+    go build -p 2 -trimpath -ldflags '-H windowsgui' -o "$package/Personal Messages.exe" ./cmd/windows-setup
 )
 
-(cd "$build_dir" && zip -qr "$build_dir/windows.zip" 'WhatsApp Bridge')
+(cd "$build_dir" && zip -qr "$build_dir/windows.zip" 'Personal Messages')
 unzip -tq "$build_dir/windows.zip"
 mv "$build_dir/windows.zip" "$archive"
 printf '%s\n' "$archive"

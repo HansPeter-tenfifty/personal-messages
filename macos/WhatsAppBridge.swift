@@ -5,7 +5,7 @@ import SwiftUI
 @main
 struct WhatsAppBridgeApp: App {
     var body: some Scene {
-        WindowGroup("WhatsApp Bridge") {
+        WindowGroup("Personal Messages") {
             SetupView()
         }
         .windowResizability(.contentSize)
@@ -27,7 +27,7 @@ private struct SetupView: View {
             Image(systemName: status == "connected" ? "checkmark.circle.fill" : "message.fill")
                 .font(.system(size: 34))
                 .foregroundStyle(status == "connected" ? Color.green : Color.accentColor)
-            Text("WhatsApp Bridge").font(.title2.bold())
+            Text("Personal Messages").font(.title2.bold())
             if status == "connected" {
                 Text("Connected. Sync continues in the background when you close this window.")
             } else if status == "connecting" {
@@ -71,7 +71,7 @@ private struct SetupView: View {
             if status == "connected" || iMessageStatus != "disabled" {
                 Divider()
                 if pluginSourceAdded {
-                    Text("Restart ChatGPT. In Work → Plugins, choose WhatsApp Local and install WhatsApp Bridge.")
+                    Text("Restart ChatGPT. In Work → Plugins, choose Personal Messages Local and install Personal Messages.")
                         .font(.callout)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
