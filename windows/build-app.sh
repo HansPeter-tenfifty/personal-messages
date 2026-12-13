@@ -32,7 +32,7 @@ test -f "$package/python/python.exe"
         --require-hashes --no-deps --only-binary :all: --link-mode copy \
         --target "$package/python/Lib/site-packages" -r "$build_dir/requirements.txt"
 )
-cp "$root/whatsapp-mcp-server/"{main,whatsapp,audio}.py "$package/whatsapp-mcp-server/"
+cp "$root/whatsapp-mcp-server/"{main,whatsapp,audio,imessage}.py "$package/whatsapp-mcp-server/"
 cp "$root/LICENSE" "$package/"
 
 (

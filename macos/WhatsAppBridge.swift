@@ -19,6 +19,7 @@ private struct SetupView: View {
     @State private var pluginSourceAdded = false
     @State private var busy = true
     @State private var checking = false
+    @State private var iMessageEnabled = false
     private let updates = Timer.publish(every: 1.5, on: .main, in: .common).autoconnect()
 
     var body: some View {
@@ -52,7 +53,17 @@ private struct SetupView: View {
             } else {
                 Button("Pause Sync") { changeService("stop") }
             }
-            if status == "connected" {
+            if #available(macOS 14, *) {
+                Divider()
+                HStack {
+                    Label("Apple Messages", systemImage: "message")
+                    Spacer()
+                    Button(iMessageEnabled ? "Turn Off" : "Set Up") {
+                        changeIMessage(iMessageEnabled ? "disable-imessage" : "setup-imessage")
+                    }
+                }
+            }
+            if status == "connected" || iMessageEnabled {
                 Divider()
                 if pluginSourceAdded {
                     Text("Restart ChatGPT. In Work → Plugins, choose WhatsApp Local and install WhatsApp Bridge.")
@@ -70,6 +81,7 @@ private struct SetupView: View {
         .onAppear {
             busy = false
             refresh()
+            refreshIMessage()
         }
         .onReceive(updates) { _ in refresh() }
     }
@@ -94,6 +106,22 @@ private struct SetupView: View {
                 error = result.output.isEmpty ? "The background service could not be updated." : result.output
             }
             refresh()
+        }
+    }
+
+    private func refreshIMessage() {
+        runController(["imessage-status"]) { result in
+            iMessageEnabled = result.exitCode == 0 && result.output == "enabled"
+        }
+    }
+
+    private func changeIMessage(_ command: String) {
+        busy = true
+        error = nil
+        runController([command]) { result in
+            busy = false
+            if result.exitCode != 0 { error = result.output }
+            refreshIMessage()
         }
     }
 

@@ -38,7 +38,8 @@ python_dir=$(cd "$(dirname "$python")/.." && pwd -P)
     uv pip install --python "$python" --require-hashes --no-deps --link-mode copy \
         --target "$resources/python/lib/python3.11/site-packages" -r "$build_dir/requirements.txt"
 )
-cp "$root/whatsapp-mcp-server/"{main,whatsapp,audio}.py "$resources/whatsapp-mcp-server/"
+cp "$root/whatsapp-mcp-server/"{main,whatsapp,audio,imessage}.py "$resources/whatsapp-mcp-server/"
+"$root/macos/bundle-imsg.sh" "$resources/whatsapp-mcp-server/imsg-runtime"
 cp "$root/Start WhatsApp.command" "$root/LICENSE" "$resources/"
 mkdir -p "$resources/.agents/plugins" "$resources/plugins/whatsapp-bridge"
 cp "$root/.agents/plugins/marketplace.json" "$resources/.agents/plugins/"

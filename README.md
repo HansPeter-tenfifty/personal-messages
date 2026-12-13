@@ -27,6 +27,24 @@ The packaged app bundles the bridge, Python, and the MCP dependencies. It requir
 
 To build the app and ZIP from this checkout, run `./macos/build-app.sh` on a Mac with Go, Apple’s build tools, `uv`, and a `uv`-managed Python 3.11 (`uv python install 3.11`). The build matches the build Mac’s architecture. The script extracts the ZIP and verifies the app’s signature before writing the release files. To build for direct distribution, set `WHATSAPP_MAC_SIGN_IDENTITY` to the Developer ID Application identity and `WHATSAPP_MAC_NOTARY_PROFILE` to a configured `notarytool` keychain profile. The script signs, notarizes, and checks the extracted app with Gatekeeper. Without those settings it produces a locally signed preview.
 
+### Apple Messages on macOS 14 or later
+
+In the Mac app, choose **Set Up** next to **Apple Messages**. With Homebrew, run
+`whatsapp-bridge setup-imessage`. Approve **Allow Reading** in the Mac dialog
+to let the local plugin read iMessage and SMS. The three Apple Messages tools
+list recent chats, read chat history, and search message text. Their responses
+are returned to the assistant you use.
+
+If the desktop app can't read Messages, open **System Settings → Privacy &
+Security → Full Disk Access** and grant access to the app that runs the plugin.
+Choose access to Messages only if your version of macOS offers that option.
+Quit and reopen the desktop app after changing its permissions.
+
+For a new Homebrew installation that only uses Apple Messages, run
+`whatsapp-bridge register-chatgpt` after setup and install the plugin in
+**Work → Plugins → WhatsApp Local**. To stop Apple Messages reading, choose
+**Turn Off** in the app or run `whatsapp-bridge disable-imessage`.
+
 ### Run from source
 
 1. Open **Start WhatsApp.command** from this folder. The source checkout needs Go, the Xcode Command Line Tools, and `uv` for the first build.

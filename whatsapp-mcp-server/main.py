@@ -2,6 +2,7 @@ from datetime import datetime
 from typing import List, Dict, Any, Optional
 from mcp.server.fastmcp import FastMCP
 from pydantic import BaseModel
+import imessage
 from whatsapp import (
     chat_display_names,
     readable_chat_name,
@@ -285,6 +286,37 @@ def download_media(message_id: str, chat_jid: str) -> Dict[str, Any]:
             "success": False,
             "message": "Failed to download media"
         }
+
+if imessage.available():
+    @mcp.tool()
+    def list_imessage_chats(limit: int = 20) -> list[dict[str, Any]]:
+        """List recent chats in Apple Messages on this Mac, including SMS and iMessage."""
+        rows = imessage.read("chats", "--limit", str(max(1, min(limit, 100))))
+        return [
+            {
+                "chat_id": row["id"],
+                "name": imessage.chat_name(row),
+                "service": row.get("service"),
+                "last_message_at": row.get("last_message_at"),
+                "is_group": row.get("is_group", False),
+            }
+            for row in rows
+        ]
+
+    @mcp.tool()
+    def list_imessage_messages(chat_id: int, limit: int = 20) -> list[dict[str, Any]]:
+        """Read recent Apple Messages in a chat. Use the chat_id from list_imessage_chats."""
+        rows = imessage.read("history", "--chat-id", str(chat_id), "--limit", str(max(1, min(limit, 100))))
+        return [imessage.message_summary(row) for row in rows]
+
+    @mcp.tool()
+    def search_imessage_messages(query: str, limit: int = 20) -> list[dict[str, Any]]:
+        """Search Apple Messages text on this Mac. Returns recent matching iMessage and SMS messages."""
+        if not query.strip():
+            raise ValueError("Enter text to search for.")
+        rows = imessage.read("search", "--query=" + query, "--limit", str(max(1, min(limit, 100))))
+        return [imessage.message_summary(row) for row in rows]
+
 
 if __name__ == "__main__":
     # Initialize and run the server

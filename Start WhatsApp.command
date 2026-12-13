@@ -112,8 +112,11 @@ show_pairing() {
 
 register_chatgpt() {
     if [[ ! -x "$data_dir/mcp" ]]; then
-        echo 'Start WhatsApp sync before adding the ChatGPT Work plugin.' >&2
-        return 1
+        if [[ ! -x "$root/python/bin/python3" ]]; then
+            echo 'Run setup before adding the ChatGPT Work plugin.' >&2
+            return 1
+        fi
+        install_runtime
     fi
     local chatgpt_app chatgpt_cli
     for chatgpt_app in /Applications/ChatGPT.app "$HOME/Applications/ChatGPT.app"; do
@@ -171,11 +174,23 @@ case "${1:-start}" in
             echo connecting
         fi
         ;;
+    setup-imessage|disable-imessage|imessage-status)
+        if [[ ! -x "$root/python/bin/python3" ]]; then
+            echo 'Install the packaged macOS bridge to use Apple Messages.' >&2
+            exit 1
+        fi
+        operation=enable
+        case "$1" in
+            disable-imessage) operation=disable ;;
+            imessage-status) operation=status ;;
+        esac
+        "$root/python/bin/python3" -B "$server/imessage.py" "$operation"
+        ;;
     register-chatgpt)
         register_chatgpt
         ;;
     *)
-        echo 'Usage: Start WhatsApp.command [start|install|stop|status|setup-chatgpt|register-chatgpt]' >&2
+        echo 'Usage: Start WhatsApp.command [start|install|stop|status|setup-chatgpt|register-chatgpt|setup-imessage|disable-imessage|imessage-status]' >&2
         exit 2
         ;;
 esac
