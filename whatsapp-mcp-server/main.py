@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Literal, Optional
 from mcp.server.fastmcp import FastMCP
 from pydantic import BaseModel
 import imessage
@@ -23,6 +23,8 @@ from whatsapp import (
 # Initialize FastMCP server
 mcp = FastMCP("whatsapp")
 
+MessageType = Literal["whatsapp", "imessage"]
+
 @mcp.tool()
 def search_contacts(query: str) -> List[Dict[str, Any]]:
     """Search WhatsApp contacts by name or phone number.
@@ -44,22 +46,32 @@ def list_messages(
     page: int = 0,
     include_context: bool = True,
     context_before: int = 1,
-    context_after: int = 1
+    context_after: int = 1,
+    type: MessageType = "whatsapp",
+    chat_id: int | None = None,
 ) -> List[Dict[str, Any]]:
-    """Get WhatsApp messages matching specified criteria with optional context.
+    """Search message text or read chat history from WhatsApp or Apple Messages.
     
     Args:
-        after: Optional ISO-8601 formatted string to only return messages after this date
-        before: Optional ISO-8601 formatted string to only return messages before this date
-        sender_phone_number: Optional phone number to filter messages by sender
-        chat_jid: Optional chat JID to filter messages by chat
-        query: Optional search term to filter messages by content
+        after: ISO-8601 lower bound. For iMessage, use a timezone and chat_id
+        before: ISO-8601 upper bound. For iMessage, use a timezone and chat_id
+        sender_phone_number: WhatsApp-only sender filter
+        chat_jid: WhatsApp-only chat filter
+        query: Search message text. For iMessage, searches all chats and is used without chat_id
         limit: Maximum number of messages to return (default 20)
-        page: Page number for pagination (default 0)
-        include_context: Whether to include messages before and after matches (default True)
-        context_before: Number of messages to include before each match (default 1)
-        context_after: Number of messages to include after each match (default 1)
+        page: WhatsApp-only page number (default 0)
+        include_context: WhatsApp-only option to include nearby messages (default True)
+        context_before: WhatsApp-only number of messages before each match (default 1)
+        context_after: WhatsApp-only number of messages after each match (default 1)
+        type: Use "whatsapp" (default) or "imessage" (includes SMS on this Mac)
+        chat_id: Apple Messages chat ID from list_chats(type="imessage"). Use this or query
     """
+    if type == "imessage":
+        if sender_phone_number is not None or chat_jid is not None or page != 0:
+            raise ValueError("Apple Messages uses chat_id or query. Sender filters and pagination are WhatsApp-only.")
+        return imessage.list_messages(query=query, chat_id=chat_id, after=after, before=before, limit=limit)
+    if chat_id is not None:
+        raise ValueError("Use chat_jid for WhatsApp or type='imessage' with chat_id.")
     messages = whatsapp_list_messages(
         after=after,
         before=before,
@@ -89,17 +101,23 @@ def list_chats(
     limit: int = 20,
     page: int = 0,
     include_last_message: bool = True,
-    sort_by: str = "last_active"
-) -> list[ChatSummary]:
-    """Get WhatsApp chat names and optional previews. Present chats and senders by name.
+    sort_by: str = "last_active",
+    type: MessageType = "whatsapp",
+) -> list[ChatSummary] | list[dict[str, Any]]:
+    """List chats from WhatsApp or Apple Messages. Present chats and senders by name.
     
     Args:
-        query: Optional search term to filter chats by name or JID
+        query: WhatsApp-only search by name or JID
         limit: Maximum number of chats to return (default 20)
-        page: Page number for pagination (default 0)
-        include_last_message: Whether to include the last message in each chat (default True)
-        sort_by: Field to sort results by, either "last_active" or "name" (default "last_active")
+        page: WhatsApp-only page number (default 0)
+        include_last_message: WhatsApp-only last message preview (default True)
+        sort_by: Sort by "last_active" (default) or, for WhatsApp, "name"
+        type: Use "whatsapp" (default) or "imessage" (includes SMS on this Mac)
     """
+    if type == "imessage":
+        if query is not None or page != 0 or sort_by != "last_active":
+            raise ValueError("Apple Messages lists recent chats. Name filtering, pagination, and name sorting are WhatsApp-only.")
+        return imessage.list_chats(limit)
     chats = whatsapp_list_chats(
         query=query,
         limit=limit,
@@ -286,37 +304,6 @@ def download_media(message_id: str, chat_jid: str) -> Dict[str, Any]:
             "success": False,
             "message": "Failed to download media"
         }
-
-if imessage.available():
-    @mcp.tool()
-    def list_imessage_chats(limit: int = 20) -> list[dict[str, Any]]:
-        """List recent chats in Apple Messages on this Mac, including SMS and iMessage."""
-        rows = imessage.read("chats", "--limit", str(max(1, min(limit, 100))))
-        return [
-            {
-                "chat_id": row["id"],
-                "name": imessage.chat_name(row),
-                "service": row.get("service"),
-                "last_message_at": row.get("last_message_at"),
-                "is_group": row.get("is_group", False),
-            }
-            for row in rows
-        ]
-
-    @mcp.tool()
-    def list_imessage_messages(chat_id: int, limit: int = 20) -> list[dict[str, Any]]:
-        """Read recent Apple Messages in a chat. Use the chat_id from list_imessage_chats."""
-        rows = imessage.read("history", "--chat-id", str(chat_id), "--limit", str(max(1, min(limit, 100))))
-        return [imessage.message_summary(row) for row in rows]
-
-    @mcp.tool()
-    def search_imessage_messages(query: str, limit: int = 20) -> list[dict[str, Any]]:
-        """Search Apple Messages text on this Mac. Returns recent matching iMessage and SMS messages."""
-        if not query.strip():
-            raise ValueError("Enter text to search for.")
-        rows = imessage.read("search", "--query=" + query, "--limit", str(max(1, min(limit, 100))))
-        return [imessage.message_summary(row) for row in rows]
-
 
 if __name__ == "__main__":
     # Initialize and run the server

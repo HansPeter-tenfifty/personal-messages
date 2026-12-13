@@ -31,9 +31,10 @@ To build the app and ZIP from this checkout, run `./macos/build-app.sh` on a Mac
 
 In the Mac app, choose **Set Up** next to **Apple Messages**. With Homebrew, run
 `whatsapp-bridge setup-imessage`. Approve **Allow Reading** in the Mac dialog
-to let the local plugin read iMessage and SMS. The three Apple Messages tools
-list recent chats, read chat history, and search message text. Their responses
-are returned to the assistant you use.
+to let the local plugin read iMessage and SMS. Use `list_chats(type="imessage")`
+for recent chats and `list_messages(type="imessage")` with a `chat_id` for
+history or a `query` to search message text. The same tools use WhatsApp by
+default. Their responses are returned to the assistant you use.
 
 If the desktop app can't read Messages, open **System Settings → Privacy &
 Security → Full Disk Access** and grant access to the app that runs the plugin.

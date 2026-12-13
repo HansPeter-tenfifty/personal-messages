@@ -66,6 +66,42 @@ def read(command: Literal["chats", "history", "search"], *args: str) -> list[dic
     return [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
 
 
+def list_chats(limit: int) -> list[dict[str, Any]]:
+    rows = read("chats", "--limit", str(max(1, min(limit, 100))))
+    return [
+        {
+            "chat_id": row["id"],
+            "name": chat_name(row),
+            "service": row.get("service"),
+            "last_message_time": row.get("last_message_at"),
+            "is_group": row.get("is_group", False),
+        }
+        for row in rows
+    ]
+
+
+def list_messages(
+    *, query: str | None, chat_id: int | None, after: str | None, before: str | None, limit: int
+) -> list[dict[str, Any]]:
+    limit_value = str(max(1, min(limit, 100)))
+    if chat_id is not None:
+        if query is not None:
+            raise ValueError("For Apple Messages, use chat_id for history or query to search all chats.")
+        args = ["--chat-id", str(chat_id), "--limit", limit_value]
+        if after is not None:
+            args.extend(["--start", after])
+        if before is not None:
+            args.extend(["--end", before])
+        rows = read("history", *args)
+    else:
+        if not query or not query.strip():
+            raise ValueError("Enter search text or select a chat_id from list_chats(type='imessage').")
+        if after is not None or before is not None:
+            raise ValueError("Use chat_id with after or before to read Apple Messages in a date range.")
+        rows = read("search", "--query=" + query, "--limit", limit_value)
+    return [message_summary(row) for row in rows]
+
+
 def chat_name(row: dict[str, Any]) -> str:
     name = row.get("contact_name") or row.get("display_name") or row.get("chat_name")
     if name and name not in (row.get("identifier"), row.get("chat_identifier")):
@@ -76,10 +112,12 @@ def chat_name(row: dict[str, Any]) -> str:
 def message_summary(row: dict[str, Any]) -> dict[str, Any]:
     message = {
         key: row[key]
-        for key in ("chat_id", "text", "created_at", "is_from_me", "reply_to_guid", "attachments", "reactions")
+        for key in ("chat_id", "is_from_me", "reply_to_guid", "attachments", "reactions")
         if key in row
     }
-    message["chat"] = chat_name(row)
+    message["chat_name"] = chat_name(row)
+    message["content"] = row.get("text")
+    message["timestamp"] = row.get("created_at")
     message["sender"] = "You" if row.get("is_from_me") else row.get("sender_name") or "Unknown sender"
     return message
 
