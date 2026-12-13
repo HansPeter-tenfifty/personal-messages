@@ -49,6 +49,7 @@ def list_messages(
     context_after: int = 1,
     type: MessageType = "whatsapp",
     chat_id: int | None = None,
+    person: str | None = None,
 ) -> List[Dict[str, Any]]:
     """Search message text or read chat history from WhatsApp or Apple Messages.
     
@@ -59,17 +60,24 @@ def list_messages(
         chat_jid: WhatsApp-only chat filter
         query: Search message text. For iMessage, searches all chats and is used without chat_id
         limit: Maximum number of messages to return (default 20)
-        page: WhatsApp-only page number (default 0)
+        page: Page number for WhatsApp or an Apple Messages person lookup (default 0)
         include_context: WhatsApp-only option to include nearby messages (default True)
         context_before: WhatsApp-only number of messages before each match (default 1)
         context_after: WhatsApp-only number of messages after each match (default 1)
         type: Use "whatsapp" (default) or "imessage" (includes SMS on this Mac)
-        chat_id: Apple Messages chat ID from list_chats(type="imessage"). Use this or query
+        chat_id: Apple Messages chat ID from list_chats(type="imessage"). Use this, query, or person
+        person: Name of the sender. Returns incoming messages from matching contacts
     """
+    if person is not None and not person.strip():
+        raise ValueError("Enter a person’s name.")
     if type == "imessage":
-        if sender_phone_number is not None or chat_jid is not None or page != 0:
-            raise ValueError("Apple Messages uses chat_id or query. Sender filters and pagination are WhatsApp-only.")
-        return imessage.list_messages(query=query, chat_id=chat_id, after=after, before=before, limit=limit)
+        if sender_phone_number is not None or chat_jid is not None:
+            raise ValueError("Apple Messages uses person, chat_id, or query.")
+        if page < 0 or (page and not person):
+            raise ValueError("Apple Messages pagination requires person and a nonnegative page.")
+        return imessage.list_messages(
+            query=query, chat_id=chat_id, after=after, before=before, limit=max(1, min(limit, 100)), person=person, page=page,
+        )
     if chat_id is not None:
         raise ValueError("Use chat_jid for WhatsApp or type='imessage' with chat_id.")
     messages = whatsapp_list_messages(
@@ -82,7 +90,9 @@ def list_messages(
         page=page,
         include_context=include_context,
         context_before=context_before,
-        context_after=context_after
+        context_after=context_after,
+        person=person,
+        address_names=imessage.contacts_for_whatsapp() if person else None,
     )
     return messages
 
@@ -107,23 +117,25 @@ def list_chats(
     """List chats from WhatsApp or Apple Messages. Present chats and senders by name.
     
     Args:
-        query: WhatsApp-only search by name or JID
+        query: Search chats by contact or group name. Also accepts a WhatsApp JID
         limit: Maximum number of chats to return (default 20)
-        page: WhatsApp-only page number (default 0)
+        page: Page number (default 0)
         include_last_message: WhatsApp-only last message preview (default True)
         sort_by: Sort by "last_active" (default) or, for WhatsApp, "name"
         type: Use "whatsapp" (default) or "imessage" (includes SMS on this Mac)
     """
     if type == "imessage":
-        if query is not None or page != 0 or sort_by != "last_active":
-            raise ValueError("Apple Messages lists recent chats. Name filtering, pagination, and name sorting are WhatsApp-only.")
-        return imessage.list_chats(limit)
+        if sort_by != "last_active":
+            raise ValueError("Apple Messages sorts by recent activity.")
+        return imessage.list_chats(max(1, min(limit, 100)), query, max(0, page))
+    address_names = imessage.contacts_for_whatsapp()
     chats = whatsapp_list_chats(
         query=query,
         limit=limit,
         page=page,
         include_last_message=include_last_message,
-        sort_by=sort_by
+        sort_by=sort_by,
+        address_names=address_names,
     )
     identities: set[str] = set()
     for chat in chats:
@@ -131,7 +143,7 @@ def list_chats(
             identities.add(chat.jid)
         if chat.last_sender and not chat.last_is_from_me:
             identities.add(chat.last_sender)
-    names = chat_display_names(identities)
+    names = chat_display_names(identities, address_names)
 
     summaries = []
     for chat in chats:

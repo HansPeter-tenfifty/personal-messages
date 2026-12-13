@@ -136,8 +136,10 @@ def list_messages(
     page: int = 0,
     include_context: bool = True,
     context_before: int = 1,
-    context_after: int = 1
-) -> List[Message]:
+    context_after: int = 1,
+    person: str | None = None,
+    address_names: dict[str, str] | None = None,
+) -> str | list[dict[str, object]]:
     """Get messages matching the specified criteria with optional context."""
     try:
         conn = sqlite3.connect(MESSAGES_DB_PATH)
@@ -175,6 +177,19 @@ def list_messages(
         if chat_jid:
             where_clauses.append("messages.chat_jid = ?")
             params.append(chat_jid)
+        sender_names: dict[str, str] = {}
+        if person:
+            senders = {
+                sender for (sender,) in conn.execute(
+                    "SELECT DISTINCT sender FROM messages WHERE is_from_me = 0 AND sender IS NOT NULL"
+                )
+            }
+            sender_names = matching_names(senders, person, address_names)
+            if not sender_names:
+                raise ValueError("No matching WhatsApp sender name. If names are missing on Mac, run whatsapp-bridge setup-contact-names.")
+            placeholders = ", ".join("?" for _ in sender_names)
+            where_clauses.append(f"messages.is_from_me = 0 AND messages.sender IN ({placeholders})")
+            params.extend(sender_names)
             
         if query:
             where_clauses.append("LOWER(messages.content) LIKE LOWER(?)")
@@ -185,7 +200,7 @@ def list_messages(
             
         # Add pagination
         offset = page * limit
-        query_parts.append("ORDER BY messages.timestamp DESC")
+        query_parts.append("ORDER BY messages.timestamp DESC, messages.chat_jid, messages.id DESC")
         query_parts.append("LIMIT ? OFFSET ?")
         params.extend([limit, offset])
         
@@ -206,6 +221,22 @@ def list_messages(
             )
             result.append(message)
             
+        if person:
+            display_names = chat_display_names({msg.chat_jid for msg in result}, address_names)
+            return [
+                {
+                    "timestamp": msg.timestamp,
+                    "sender": sender_names[msg.sender],
+                    "chat_name": readable_chat_name(msg.chat_name) or display_names.get(msg.chat_jid)
+                                 or ("Unnamed group" if msg.chat_jid.endswith("@g.us") else "Unknown contact"),
+                    "content": msg.content,
+                    "is_from_me": False,
+                    "media_type": msg.media_type,
+                    **({"id": msg.id, "chat_jid": msg.chat_jid} if msg.media_type else {}),
+                }
+                for msg in result
+            ]
+
         if include_context and result:
             # Add context for each message
             messages_with_context = []
@@ -220,9 +251,6 @@ def list_messages(
         # Format and display messages without context
         return format_messages_list(result, show_chat_info=True)    
         
-    except sqlite3.Error as e:
-        print(f"Database error: {e}")
-        return []
     finally:
         if 'conn' in locals():
             conn.close()
@@ -326,7 +354,8 @@ def list_chats(
     limit: int = 20,
     page: int = 0,
     include_last_message: bool = True,
-    sort_by: str = "last_active"
+    sort_by: str = "last_active",
+    address_names: dict[str, str] | None = None,
 ) -> List[Chat]:
     """Get chats matching the specified criteria."""
     preview_columns = (
@@ -353,8 +382,16 @@ def list_chats(
 
     params: list[str | int] = []
     if query:
-        query_parts.append("WHERE LOWER(chats.name) LIKE LOWER(?) OR chats.jid LIKE ?")
+        with closing(sqlite3.connect(MESSAGES_DB_PATH)) as conn:
+            identities = {jid for (jid,) in conn.execute("SELECT jid FROM chats")}
+        matches = matching_names(identities, query, address_names)
+        where = "WHERE LOWER(chats.name) LIKE LOWER(?) OR chats.jid LIKE ?"
         params.extend([f"%{query}%", f"%{query}%"])
+        if matches:
+            placeholders = ", ".join("?" for _ in matches)
+            where += f" OR chats.jid IN ({placeholders})"
+            params.extend(matches)
+        query_parts.append(where)
 
     order_by = "chats.last_message_time DESC" if sort_by == "last_active" else "chats.name"
     query_parts.append(f"ORDER BY {order_by}, chats.jid LIMIT ? OFFSET ?")
@@ -386,7 +423,19 @@ def readable_chat_name(name: str | None) -> str | None:
     return name
 
 
-def chat_display_names(identities: set[str]) -> dict[str, str]:
+def matching_names(
+    identities: set[str], query: str, address_names: dict[str, str] | None = None
+) -> dict[str, str]:
+    terms = query.casefold().split()
+    return {
+        identity: name for identity, name in chat_display_names(identities, address_names).items()
+        if all(term in name.casefold() for term in terms)
+    }
+
+
+def chat_display_names(
+    identities: set[str], address_names: dict[str, str] | None = None
+) -> dict[str, str]:
     """Look up names already synced to the bridge for the requested identities."""
     candidates = {
         identity: (
@@ -407,6 +456,14 @@ def chat_display_names(identities: set[str]) -> dict[str, str]:
         ):
             if readable := readable_chat_name(name):
                 names[jid] = readable
+
+    def apply_address_names(jids: list[str]) -> None:
+        for jid in jids:
+            number, _, domain = jid.partition("@")
+            if domain == "s.whatsapp.net" and address_names and (name := address_names.get(number)):
+                names.setdefault(jid, name)
+
+    apply_address_names(jids)
 
     # Only read contact names from the linked-device store. Older exports can
     # contain just messages.db, in which case saved chat names still work.
@@ -433,6 +490,7 @@ def chat_display_names(identities: set[str]) -> dict[str, str]:
                         if readable := readable_chat_name(name):
                             names.setdefault(jid, readable)
                             break
+                apply_address_names(list(aliases.values()))
                 for jid, alias in aliases.items():
                     if alias in names:
                         names.setdefault(jid, names[alias])

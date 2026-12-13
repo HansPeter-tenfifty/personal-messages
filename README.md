@@ -40,6 +40,16 @@ for recent chats and `list_messages(type="imessage")` with a `chat_id` for
 history or a `query` to search message text. The same tools use WhatsApp by
 default. Their responses are returned to the assistant you use.
 
+Use `list_chats(query="Johanne", type="imessage")` to find conversations by
+name. Use `list_messages(person="Johanne", type="imessage")` for her latest
+incoming messages. Both filters also work with `type="whatsapp"`. Use
+`list_chats(limit=50)` to list the most recently active conversations.
+
+If a Mac shows numbers or unknown contacts, run
+`whatsapp-bridge setup-contact-names` and approve use of the local address
+book. Your contacts must be synced to that Mac. To turn this feature off,
+run `whatsapp-bridge disable-contact-names`.
+
 If the desktop app can't read Messages, open **System Settings → Privacy &
 Security → Full Disk Access** and grant access to the app that runs the plugin.
 Choose access to Messages only if your version of macOS offers that option.

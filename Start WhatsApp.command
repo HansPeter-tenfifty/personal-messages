@@ -220,7 +220,7 @@ case "${1:-start}" in
             echo connecting
         fi
         ;;
-    setup-imessage|disable-imessage|imessage-status)
+    setup-imessage|disable-imessage|imessage-status|setup-contact-names|disable-contact-names)
         if [[ ! -x "$root/python/bin/python3" ]]; then
             echo 'Install the packaged macOS bridge to use Apple Messages.' >&2
             exit 1
@@ -229,6 +229,8 @@ case "${1:-start}" in
         case "$1" in
             disable-imessage) operation=disable ;;
             imessage-status) operation=status ;;
+            setup-contact-names) operation=enable-contacts ;;
+            disable-contact-names) operation=disable-contacts ;;
         esac
         "$root/python/bin/python3" -B "$server/imessage.py" "$operation"
         ;;
@@ -239,7 +241,7 @@ case "${1:-start}" in
         register_chatgpt
         ;;
     *)
-        echo 'Usage: Start WhatsApp.command [start|install|stop|status|setup-chatgpt|register-chatgpt|setup-imessage|disable-imessage|imessage-status|update]' >&2
+        echo 'Usage: Start WhatsApp.command [start|install|stop|status|setup-chatgpt|register-chatgpt|setup-imessage|disable-imessage|imessage-status|setup-contact-names|disable-contact-names|update]' >&2
         exit 2
         ;;
 esac
