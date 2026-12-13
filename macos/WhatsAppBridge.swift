@@ -19,7 +19,7 @@ private struct SetupView: View {
     @State private var pluginSourceAdded = false
     @State private var busy = true
     @State private var checking = false
-    @State private var iMessageEnabled = false
+    @State private var iMessageStatus = "disabled"
     private let updates = Timer.publish(every: 1.5, on: .main, in: .common).autoconnect()
 
     var body: some View {
@@ -58,12 +58,17 @@ private struct SetupView: View {
                 HStack {
                     Label("Apple Messages", systemImage: "message")
                     Spacer()
-                    Button(iMessageEnabled ? "Turn Off" : "Set Up") {
-                        changeIMessage(iMessageEnabled ? "disable-imessage" : "setup-imessage")
+                    if iMessageStatus != "enabled" {
+                        Button(iMessageStatus == "disabled" ? "Set Up" : "Finish Setup") {
+                            changeIMessage("setup-imessage")
+                        }
+                    }
+                    if iMessageStatus != "disabled" {
+                        Button("Turn Off") { changeIMessage("disable-imessage") }
                     }
                 }
             }
-            if status == "connected" || iMessageEnabled {
+            if status == "connected" || iMessageStatus != "disabled" {
                 Divider()
                 if pluginSourceAdded {
                     Text("Restart ChatGPT. In Work → Plugins, choose WhatsApp Local and install WhatsApp Bridge.")
@@ -111,7 +116,7 @@ private struct SetupView: View {
 
     private func refreshIMessage() {
         runController(["imessage-status"]) { result in
-            iMessageEnabled = result.exitCode == 0 && result.output == "enabled"
+            iMessageStatus = result.exitCode == 0 ? result.output : "disabled"
         }
     }
 

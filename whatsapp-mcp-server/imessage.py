@@ -17,11 +17,11 @@ PERMISSIONS = (
     "System Settings → Privacy & Security → Full Disk Access, then reopen that app."
 )
 DIALOG = (
-    'display dialog "Allow WhatsApp Bridge to read iMessage and SMS on this Mac? '
-    'Messages you request in ChatGPT or Claude will be returned to that app. '
-    'You can turn access off at any time." with title "Apple Messages Access" '
-    'buttons {"Not Now", "Allow Reading"} default button "Not Now" '
-    'cancel button "Not Now" giving up after 90'
+    'display dialog "Allow WhatsApp Bridge to read iMessage and SMS on this Mac '
+    'and use your local Contacts to show names and find people? '
+    'Messages you request in ChatGPT or Claude will be returned to that app." '
+    'with title "Apple Messages and Contacts" buttons {"Not Now", "Allow Reading"} '
+    'default button "Not Now" cancel button "Not Now" giving up after 90'
 )
 
 
@@ -29,19 +29,11 @@ def available() -> bool:
     return sys.platform == "darwin" and IMSG.is_file()
 
 
-def enable(consent: Path) -> bool:
-    if consent.is_file():
+def enable() -> bool:
+    if CONSENT.is_file() and CONTACT_NAMES.is_file():
         return True
-    dialog = DIALOG
-    if consent == CONTACT_NAMES:
-        dialog = (
-            'display dialog "Use names from this Mac’s local Contacts to label chats and find people? '
-            'The bridge can use your local address book when Messages does not supply names." '
-            'with title "Messages Contact Names" buttons {"Not Now", "Allow Reading"} '
-            'default button "Not Now" cancel button "Not Now" giving up after 90'
-        )
     result = subprocess.run(
-        ["/usr/bin/osascript", "-e", dialog], capture_output=True, text=True,
+        ["/usr/bin/osascript", "-e", DIALOG], capture_output=True, text=True,
         timeout=100, check=False,
     )
     if result.returncode:
@@ -52,8 +44,15 @@ def enable(consent: Path) -> bool:
         return False
 
     SUPPORT.mkdir(mode=0o700, parents=True, exist_ok=True)
-    consent.touch(mode=0o600)
+    CONTACT_NAMES.touch(mode=0o600)
+    CONSENT.touch(mode=0o600)
     return True
+
+
+def setup_status() -> str:
+    if not CONSENT.is_file():
+        return "disabled"
+    return "enabled" if CONTACT_NAMES.is_file() else "needs-contact-approval"
 
 
 def read(command: Literal["chats", "history", "search"], *args: str) -> list[dict[str, Any]]:
@@ -91,7 +90,7 @@ def list_chats(limit: int, query: str | None = None, page: int = 0) -> list[dict
     if query:
         rows = [row for row in chat_rows() if matches_name(chat_name(row), query)]
         if not rows:
-            raise ValueError("No matching Apple Messages chat name. If names are missing, run whatsapp-bridge setup-contact-names on this Mac.")
+            raise ValueError("No matching Apple Messages chat name. If names are missing, run whatsapp-bridge setup-imessage on this Mac.")
         rows = rows[page * limit:(page + 1) * limit]
     else:
         rows = read("chats", "--limit", str((page + 1) * limit))[page * limit:]
@@ -118,7 +117,7 @@ def list_messages(
         direct = [row for row in chats if not row.get("is_group") and matches_name(chat_name(row), person)]
         handles = {row["identifier"] for row in direct if row.get("identifier")}
         if not handles:
-            raise ValueError("No matching Apple Messages contact. If names are missing, run whatsapp-bridge setup-contact-names.")
+            raise ValueError("No matching Apple Messages contact. If names are missing, run whatsapp-bridge setup-imessage.")
         end = (page + 1) * limit
         rows = []
         for chat in chats:
@@ -193,23 +192,21 @@ def main(operation: str) -> None:
         sys.exit("Apple Messages requires the packaged macOS bridge.")
     if int(platform.mac_ver()[0].split(".", 1)[0]) < 14:
         sys.exit("Apple Messages requires macOS 14 or later.")
-    if operation == "enable-contacts":
-        if enable(CONTACT_NAMES):
-            print("Local contact-name lookup enabled.")
-        else:
-            print("Local contact-name lookup remains disabled.")
-    elif operation == "disable-contacts":
+    if operation == "disable-contacts":
         CONTACT_NAMES.unlink(missing_ok=True)
         print("Local contact-name lookup disabled.")
     elif operation == "disable":
         CONSENT.unlink(missing_ok=True)
-        print("Apple Messages reading disabled.")
+        CONTACT_NAMES.unlink(missing_ok=True)
+        print("Apple Messages and contact-name lookup disabled.")
     elif operation == "status":
-        print("enabled" if CONSENT.is_file() else "disabled")
-    elif enable(CONSENT):
-        print("Apple Messages reading enabled. " + PERMISSIONS)
+        print(setup_status())
+    elif enable():
+        print("Apple Messages and contact-name lookup enabled. " + PERMISSIONS)
+    elif CONSENT.is_file():
+        print("Apple Messages reading is still enabled. Local contact-name lookup remains disabled.")
     else:
-        print("Apple Messages reading remains disabled.")
+        print("Apple Messages and contact-name lookup remain disabled.")
 
 
 if __name__ == "__main__":

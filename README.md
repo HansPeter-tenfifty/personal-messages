@@ -35,7 +35,7 @@ To build the app and ZIP from this checkout, run `./macos/build-app.sh` on a Mac
 
 In the Mac app, choose **Set Up** next to **Apple Messages**. With Homebrew, run
 `whatsapp-bridge setup-imessage`. Approve **Allow Reading** in the Mac dialog
-to let the local plugin read iMessage and SMS. Use `list_chats(type="imessage")`
+to let the local plugin read iMessage and SMS and use Contacts for names. Use `list_chats(type="imessage")`
 for recent chats and `list_messages(type="imessage")` with a `chat_id` for
 history or a `query` to search message text. The same tools use WhatsApp by
 default. Their responses are returned to the assistant you use.
@@ -45,10 +45,9 @@ name. Use `list_messages(person="Johanne", type="imessage")` for her latest
 incoming messages. Both filters also work with `type="whatsapp"`. Use
 `list_chats(limit=50)` to list the most recently active conversations.
 
-If a Mac shows numbers or unknown contacts, run
-`whatsapp-bridge setup-contact-names` and approve use of the local address
-book. Your contacts must be synced to that Mac. To turn this feature off,
-run `whatsapp-bridge disable-contact-names`.
+Contacts must be synced to that Mac. If you approved Messages reading on an
+older release, run `whatsapp-bridge setup-imessage` again to review the
+combined approval.
 
 If the desktop app can't read Messages, open **System Settings → Privacy &
 Security → Full Disk Access** and grant access to the app that runs the plugin.

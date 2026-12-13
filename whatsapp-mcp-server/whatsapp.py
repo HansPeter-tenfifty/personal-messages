@@ -186,7 +186,7 @@ def list_messages(
             }
             sender_names = matching_names(senders, person, address_names)
             if not sender_names:
-                raise ValueError("No matching WhatsApp sender name. If names are missing on Mac, run whatsapp-bridge setup-contact-names.")
+                raise ValueError("No matching WhatsApp sender name. If names are missing on Mac, run whatsapp-bridge setup-imessage.")
             placeholders = ", ".join("?" for _ in sender_names)
             where_clauses.append(f"messages.is_from_me = 0 AND messages.sender IN ({placeholders})")
             params.extend(sender_names)
