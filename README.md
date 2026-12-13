@@ -1,4 +1,4 @@
-# WhatsApp Bridge
+# Messages Bridge
 
 Search your WhatsApp chats and send messages from **ChatGPT**, **Claude Desktop**, or both. You can also read iMessage and SMS on your Mac.
 
@@ -22,18 +22,18 @@ Follow the prompts. When the installer finishes, run the commands it prints unde
 brew --version
 ```
 
-### 2. Install WhatsApp Bridge
+### 2. Install Messages Bridge
 
 In the same Terminal window, run this command.
 
 ```bash
-brew install HP2706/whatsapp/whatsapp-bridge
+brew install HP2706/whatsapp/messages-bridge
 ```
 
 ### 3. Start the bridge and pair your phone
 
 ```bash
-whatsapp-bridge start
+messages-bridge start
 ```
 
 On your phone, open **WhatsApp → Linked Devices → Link a Device**. Scan the QR code in Terminal. Wait for **WhatsApp is connected**. If you already paired this Mac, it reconnects automatically.
@@ -47,7 +47,7 @@ Follow the instructions for the app you use. If you use both, complete both sect
 1. Run the following command in Terminal.
 
    ```bash
-   whatsapp-bridge register-chatgpt
+   messages-bridge register-chatgpt
    ```
 
 2. Quit ChatGPT with **Command + Q** and reopen it.
@@ -75,7 +75,7 @@ You can close Terminal. WhatsApp sync continues in the background.
 On macOS 14 or later, run this in Terminal and choose **Allow Reading** to enable Messages and contact names.
 
 ```bash
-whatsapp-bridge setup-imessage
+messages-bridge setup-imessage
 ```
 
 Try this in a new chat in either app.
@@ -84,30 +84,34 @@ Try this in a new chat in either app.
 
 If a conversation has no name, the bridge can match it by phone number across apps. If several people match, use a full name or phone number including the country code.
 
-**Only using Apple Messages in ChatGPT?** Complete steps 1 and 2, run `whatsapp-bridge setup-imessage`, then follow the ChatGPT instructions in step 4. You can skip pairing.
+**Only using Apple Messages in ChatGPT?** Complete steps 1 and 2, run `messages-bridge setup-imessage`, then follow the ChatGPT instructions in step 4. You can skip pairing.
 
 ## Update an existing installation
 
+If you installed the bridge under its original name, run `brew update && whatsapp-bridge update` once to get the new command. Both names use the same installation. The desktop plugin and extension still appear as **WhatsApp Bridge**.
+
+For future updates, run the following command.
+
 ```bash
-brew update && whatsapp-bridge update
+brew update && messages-bridge update
 ```
 
-Open a new chat in the app you use. Your pairing and synced history carry over. If you approved Messages before contact names were included, run `whatsapp-bridge setup-imessage` once more.
+Open a new chat in the app you use. Your pairing and synced history carry over. If you approved Messages before contact names were included, run `messages-bridge setup-imessage` once more.
 
 ## Troubleshooting
 
 | Problem | What to do |
 | --- | --- |
-| WhatsApp Local is missing | Run `whatsapp-bridge register-chatgpt`, then quit and reopen ChatGPT. |
-| No WhatsApp messages yet | Run `whatsapp-bridge status`. If stopped, run `whatsapp-bridge start`. The first sync can take a few minutes. |
+| WhatsApp Local is missing | Run `messages-bridge register-chatgpt`, then quit and reopen ChatGPT. |
+| No WhatsApp messages yet | Run `messages-bridge status`. If stopped, run `messages-bridge start`. The first sync can take a few minutes. |
 | macOS blocks Messages | In **System Settings → Privacy & Security → Full Disk Access**, allow the app running the plugin. Quit and reopen that app. |
-| Names are missing | Check `whatsapp-bridge imessage-status`. If it says `needs-contact-approval`, run `whatsapp-bridge setup-imessage`. Check that Contacts are synced to this Mac. |
+| Names are missing | Check `messages-bridge imessage-status`. If it says `needs-contact-approval`, run `messages-bridge setup-imessage`. Check that Contacts are synced to this Mac. |
 
 ## Privacy and controls
 
 WhatsApp sync runs in the background. The paired session and synced history stay in `~/Library/Application Support/WhatsApp Bridge`. The assistant receives the results of tool calls, which can include private messages and attachments. Review requests to send messages or share files.
 
-Run `whatsapp-bridge stop` to pause WhatsApp sync or before uninstalling. Run `whatsapp-bridge disable-imessage` to turn off Apple Messages access. Apple Messages is read-only.
+Run `messages-bridge stop` to pause WhatsApp sync or before uninstalling. Run `messages-bridge disable-imessage` to turn off Apple Messages access. Apple Messages is read-only.
 
 <details>
 <summary>Other clients and developer setup</summary>
