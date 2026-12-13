@@ -2,7 +2,7 @@
 set -euo pipefail
 umask 077
 
-root=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+root="${WHATSAPP_INSTALL_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)}"
 bridge="$root/whatsapp-bridge"
 server="$root/whatsapp-mcp-server"
 data_dir="$HOME/Library/Application Support/WhatsApp Bridge"
