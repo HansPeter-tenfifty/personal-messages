@@ -3,7 +3,7 @@
   "mcpServers": {
     "whatsapp-bridge": {
       "type": "stdio",
-      "command": "/bin/bash",
+      "command": "bash",
       "args": ["${PLUGIN_ROOT}/start-mcp.sh"]
     }
   }
