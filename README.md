@@ -1,25 +1,74 @@
 # WhatsApp Bridge
 
-Search WhatsApp from ChatGPT on your Mac. You can also read iMessage and SMS, search both apps by name, and send WhatsApp messages.
+Search your WhatsApp chats and send messages from **ChatGPT**, **Claude Desktop**, or both. You can also read iMessage and SMS on your Mac.
 
 ## Set up on a Mac
 
-You need an Apple Silicon Mac (M1 or newer), macOS 13 or later, [Homebrew](https://brew.sh/), and the ChatGPT desktop app with Work.
+Use an Apple Silicon Mac (M1 or newer) and install [ChatGPT for Mac](https://chatgpt.com/download/) with access to Work, [Claude Desktop](https://claude.ai/download), or both. You only need to pair WhatsApp once.
 
-**1. Open Terminal and paste both lines.**
+### 1. Install Homebrew
+
+Press **Command + Space**, type **Terminal**, and press **Return**. If you already use Homebrew, skip to step 2.
+
+Paste the [Homebrew installer](https://brew.sh/) into Terminal and press **Return**.
+
+```bash
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+```
+
+Follow the prompts. When the installer finishes, run the commands it prints under **Next steps** to add Homebrew to your shell. Run the command below. You should see a version number.
+
+```bash
+brew --version
+```
+
+### 2. Install WhatsApp Bridge
+
+In the same Terminal window, run this command.
 
 ```bash
 brew install HP2706/whatsapp/whatsapp-bridge
-whatsapp-bridge setup-chatgpt
 ```
 
-**2. Scan the QR code.** On your phone, open WhatsApp → Linked Devices → Link a Device. Scan the code in Terminal and wait for setup to finish. If WhatsApp is already paired, it reconnects automatically.
+### 3. Start the bridge and pair your phone
 
-**3. Install the plugin.** Quit and reopen ChatGPT. Go to **Work → Plugins → WhatsApp Local → WhatsApp Bridge → Install**.
+```bash
+whatsapp-bridge start
+```
 
-Open a new Work chat and try asking:
+On your phone, open **WhatsApp → Linked Devices → Link a Device**. Scan the QR code in Terminal. Wait for **WhatsApp is connected**. If you already paired this Mac, it reconnects automatically.
+
+### 4. Connect your desktop app
+
+Follow the instructions for the app you use. If you use both, complete both sections.
+
+#### ChatGPT
+
+1. Run the following command in Terminal.
+
+   ```bash
+   whatsapp-bridge register-chatgpt
+   ```
+
+2. Quit ChatGPT with **Command + Q** and reopen it.
+3. Go to **Work → Plugins → WhatsApp Local → WhatsApp Bridge → Install**.
+
+#### Claude Desktop
+
+1. [Download the WhatsApp Bridge extension](https://github.com/HansPeter-tenfifty/whatsapp-mcp/releases/download/v0.1.6/WhatsApp-Bridge.mcpb). Leave the file as `WhatsApp-Bridge.mcpb`.
+2. Open **Claude → Settings → Desktop app** and click **Manage** beside **Extensions**.
+3. Open **Advanced settings → Install Extension**, select the downloaded file, and follow the prompts.
+4. Open a new chat and check **+ → Connectors** for **WhatsApp Bridge**.
+
+The extension was published with 0.1.6 and uses your current Homebrew installation. [Claude’s extension guide](https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers-on-claude-desktop) covers older settings layouts and workspace restrictions.
+
+### 5. Check that it works
+
+Try this in a new ChatGPT Work chat or Claude Desktop chat.
 
 > What were my five most recent WhatsApp chats?
+
+You can close Terminal. WhatsApp sync continues in the background.
 
 ## Add iMessage and SMS (optional)
 
@@ -29,13 +78,13 @@ On macOS 14 or later, run this in Terminal and choose **Allow Reading** to enabl
 whatsapp-bridge setup-imessage
 ```
 
-Open a new Work chat and try asking:
+Try this in a new chat in either app.
 
 > What did Alex send me on WhatsApp and iMessage? Show each app separately.
 
 If a conversation has no name, the bridge can match it by phone number across apps. If several people match, use a full name or phone number including the country code.
 
-**Only using Apple Messages?** Run the Homebrew install command, then `whatsapp-bridge setup-imessage` and `whatsapp-bridge register-chatgpt`. Follow step 3 above. You can skip the QR code.
+**Only using Apple Messages in ChatGPT?** Complete steps 1 and 2, run `whatsapp-bridge setup-imessage`, then follow the ChatGPT instructions in step 4. You can skip pairing.
 
 ## Update an existing installation
 
@@ -43,7 +92,7 @@ If a conversation has no name, the bridge can match it by phone number across ap
 brew update && whatsapp-bridge update
 ```
 
-Open a new Work chat. Your pairing and synced history carry over. If you approved Messages before contact names were included, run `whatsapp-bridge setup-imessage` once more.
+Open a new chat in the app you use. Your pairing and synced history carry over. If you approved Messages before contact names were included, run `whatsapp-bridge setup-imessage` once more.
 
 ## Troubleshooting
 
@@ -63,7 +112,7 @@ Run `whatsapp-bridge stop` to pause WhatsApp sync or before uninstalling. Run `w
 <details>
 <summary>Other clients and developer setup</summary>
 
-The [latest release](https://github.com/HansPeter-tenfifty/whatsapp-mcp/releases/latest) ships the Homebrew package for Apple Silicon. The options below require separate builds.
+The [latest release](https://github.com/HansPeter-tenfifty/whatsapp-mcp/releases/latest) ships the Homebrew package for Apple Silicon. The package requires macOS 13 or later. [Homebrew](https://brew.sh/) recommends a supported macOS version for a fresh installation.
 
 ### Windows
 
@@ -71,7 +120,7 @@ Extract **WhatsApp-Bridge-Windows-x64.zip** to a folder you plan to keep. Open *
 
 After setup, Windows Task Scheduler starts the bridge when you sign in. Use **Pause Sync** in the app to stop it and disable startup until you resume. Closing the window keeps the task running. Chats and the paired session are stored in `%LOCALAPPDATA%\WhatsApp Bridge`.
 
-### Connect Claude Desktop on Mac or Windows
+### Connect Claude Desktop on Windows
 
 Start the bridge app and pair WhatsApp first. In Claude Desktop, open **Settings → Desktop app → Extensions → Manage**. Under **Advanced settings**, choose **Install Extension** and select `WhatsApp-Bridge.mcpb`. Then look for **WhatsApp Bridge** under **+ → Connectors** in a chat. Existing workspace policies may control which desktop extensions can be installed.
 
