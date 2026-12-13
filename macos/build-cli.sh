@@ -20,12 +20,13 @@ trap 'rm -rf -- "$work_dir"' EXIT
 payload="$work_dir/whatsapp-bridge-cli"
 resources="$app/Contents/Resources"
 mkdir "$payload"
-for component in python whatsapp-bridge whatsapp-mcp-server LICENSE; do
+for component in python whatsapp-bridge LICENSE; do
     /usr/bin/ditto --norsrc --noextattr --qtn "$resources/$component" "$payload/$component"
 done
-mkdir -p "$payload/.agents/plugins" "$payload/plugins"
+mkdir -p "$payload/.agents/plugins" "$payload/plugins" "$payload/whatsapp-mcp-server"
 cp "$root/.agents/plugins/marketplace.json" "$payload/.agents/plugins/"
 /usr/bin/ditto --norsrc --noextattr --qtn "$root/plugins/whatsapp-bridge" "$payload/plugins/whatsapp-bridge"
+cp "$root/whatsapp-mcp-server/"{main,whatsapp,audio}.py "$payload/whatsapp-mcp-server/"
 cp "$root/Start WhatsApp.command" "$payload/"
 /bin/bash -n "$payload/Start WhatsApp.command"
 "$payload/python/bin/python3" -B -c 'import mcp, requests, sqlite3, ssl'

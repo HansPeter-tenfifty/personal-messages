@@ -1,4 +1,7 @@
+import re
 import sqlite3
+from contextlib import closing
+from pathlib import Path
 from datetime import datetime
 from dataclasses import dataclass
 from typing import Optional, List, Tuple
@@ -326,70 +329,134 @@ def list_chats(
     sort_by: str = "last_active"
 ) -> List[Chat]:
     """Get chats matching the specified criteria."""
-    try:
-        conn = sqlite3.connect(MESSAGES_DB_PATH)
-        cursor = conn.cursor()
-        
-        # Build base query
-        query_parts = ["""
-            SELECT 
-                chats.jid,
-                chats.name,
-                chats.last_message_time,
-                messages.content as last_message,
-                messages.sender as last_sender,
-                messages.is_from_me as last_is_from_me
-            FROM chats
-        """]
-        
-        if include_last_message:
-            query_parts.append("""
-                LEFT JOIN messages ON chats.jid = messages.chat_jid 
-                AND chats.last_message_time = messages.timestamp
-            """)
-            
-        where_clauses = []
-        params = []
-        
-        if query:
-            where_clauses.append("(LOWER(chats.name) LIKE LOWER(?) OR chats.jid LIKE ?)")
-            params.extend([f"%{query}%", f"%{query}%"])
-            
-        if where_clauses:
-            query_parts.append("WHERE " + " AND ".join(where_clauses))
-            
-        # Add sorting
-        order_by = "chats.last_message_time DESC" if sort_by == "last_active" else "chats.name"
-        query_parts.append(f"ORDER BY {order_by}")
-        
-        # Add pagination
-        offset = (page ) * limit
-        query_parts.append("LIMIT ? OFFSET ?")
-        params.extend([limit, offset])
-        
-        cursor.execute(" ".join(query_parts), tuple(params))
-        chats = cursor.fetchall()
-        
-        result = []
-        for chat_data in chats:
-            chat = Chat(
-                jid=chat_data[0],
-                name=chat_data[1],
-                last_message_time=datetime.fromisoformat(chat_data[2]) if chat_data[2] else None,
-                last_message=chat_data[3],
-                last_sender=chat_data[4],
-                last_is_from_me=chat_data[5]
+    preview_columns = (
+        "m.content AS last_message, m.sender AS last_sender, m.is_from_me AS last_is_from_me"
+        if include_last_message else
+        "NULL AS last_message, NULL AS last_sender, NULL AS last_is_from_me"
+    )
+    query_parts = [
+        f"SELECT chats.jid, chats.name, chats.last_message_time, {preview_columns} FROM chats"
+    ]
+    if include_last_message:
+        query_parts.append("""
+            LEFT JOIN messages AS m
+                ON m.chat_jid = chats.jid
+               AND m.id = (
+                   SELECT candidate.id
+                   FROM messages AS candidate
+                   WHERE candidate.chat_jid = chats.jid
+                     AND candidate.timestamp = chats.last_message_time
+                   ORDER BY candidate.id DESC
+                   LIMIT 1
+               )
+        """)
+
+    params: list[str | int] = []
+    if query:
+        query_parts.append("WHERE LOWER(chats.name) LIKE LOWER(?) OR chats.jid LIKE ?")
+        params.extend([f"%{query}%", f"%{query}%"])
+
+    order_by = "chats.last_message_time DESC" if sort_by == "last_active" else "chats.name"
+    query_parts.append(f"ORDER BY {order_by}, chats.jid LIMIT ? OFFSET ?")
+    params.extend([limit, page * limit])
+
+    with closing(sqlite3.connect(MESSAGES_DB_PATH)) as conn:
+        return [
+            Chat(
+                jid=jid,
+                name=name,
+                last_message_time=datetime.fromisoformat(timestamp) if timestamp else None,
+                last_message=message,
+                last_sender=sender,
+                last_is_from_me=bool(from_me) if from_me is not None else None,
             )
-            result.append(chat)
-            
-        return result
-        
-    except sqlite3.Error as e:
-        print(f"Database error: {e}")
-        return []
-    finally:
-        if 'conn' in locals():
-            conn.close()
+            for jid, name, timestamp, message, sender, from_me in conn.execute(
+                " ".join(query_parts), params
+            )
+        ]
+
+
+def readable_chat_name(name: str | None) -> str | None:
+    """Discard the bridge's phone number, JID, and group ID placeholders."""
+    name = (name or "").strip()
+    if not name or name.endswith(("@s.whatsapp.net", "@g.us", "@lid", "@broadcast")):
+        return None
+    if re.fullmatch(r"(?:Group )?\+?[0-9][0-9 ().:\-]*", name):
+        return None
+    return name
+
+
+def chat_display_names(identities: set[str]) -> dict[str, str]:
+    """Look up names already synced to the bridge for the requested identities."""
+    candidates = {
+        identity: (
+            (identity,) if "@" in identity else
+            (identity + "@s.whatsapp.net", identity + "@lid")
+        )
+        for identity in identities if identity
+    }
+    jids = sorted({jid for options in candidates.values() for jid in options})
+    if not jids:
+        return {}
+
+    placeholders = ", ".join("?" for _ in jids)
+    names: dict[str, str] = {}
+    with closing(sqlite3.connect(MESSAGES_DB_PATH)) as conn:
+        for jid, name in conn.execute(
+            f"SELECT jid, name FROM chats WHERE jid IN ({placeholders})", jids
+        ):
+            if readable := readable_chat_name(name):
+                names[jid] = readable
+
+    # Only read contact names from the linked-device store. Older exports can
+    # contain just messages.db, in which case saved chat names still work.
+    contact_db = Path(MESSAGES_DB_PATH).resolve().with_name("whatsapp.db")
+    unresolved = [jid for jid in jids if jid not in names and not jid.endswith("@g.us")]
+    if unresolved and contact_db.is_file():
+        with closing(sqlite3.connect(contact_db.as_uri() + "?mode=ro", uri=True)) as conn:
+            tables = {
+                name for (name,) in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'table' "
+                    "AND name IN ('whatsmeow_contacts', 'whatsmeow_lid_map')"
+                )
+            }
+            if "whatsmeow_contacts" in tables:
+                aliases = contact_jid_aliases(conn, unresolved) if "whatsmeow_lid_map" in tables else {}
+                lookup_jids = sorted(set(unresolved) | set(aliases.values()))
+                placeholders = ", ".join("?" for _ in lookup_jids)
+                for jid, full, first, business, push in conn.execute(
+                    "SELECT their_jid, full_name, first_name, business_name, push_name "
+                    f"FROM whatsmeow_contacts WHERE their_jid IN ({placeholders}) "
+                    "ORDER BY their_jid, our_jid", lookup_jids
+                ):
+                    for name in (full, first, business, push):
+                        if readable := readable_chat_name(name):
+                            names.setdefault(jid, readable)
+                            break
+                for jid, alias in aliases.items():
+                    if alias in names:
+                        names.setdefault(jid, names[alias])
+
+    return {
+        identity: next(names[jid] for jid in options if jid in names)
+        for identity, options in candidates.items() if any(jid in names for jid in options)
+    }
+
+
+def contact_jid_aliases(conn: sqlite3.Connection, jids: list[str]) -> dict[str, str]:
+    """Find the alternate phone or linked ID for the requested contacts."""
+    users = sorted({jid.split("@", 1)[0] for jid in jids})
+    placeholders = ", ".join("?" for _ in users)
+    aliases: dict[str, str] = {}
+    for lid, phone in conn.execute(
+        f"SELECT lid, pn FROM whatsmeow_lid_map WHERE lid IN ({placeholders}) OR pn IN ({placeholders})",
+        users + users,
+    ):
+        lid_jid = lid + "@lid"
+        phone_jid = phone + "@s.whatsapp.net"
+        aliases[lid_jid] = phone_jid
+        aliases[phone_jid] = lid_jid
+    return {jid: aliases[jid] for jid in jids if jid in aliases}
 
 
 def search_contacts(query: str) -> List[Contact]:

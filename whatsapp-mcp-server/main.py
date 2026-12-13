@@ -1,6 +1,10 @@
+from datetime import datetime
 from typing import List, Dict, Any, Optional
 from mcp.server.fastmcp import FastMCP
+from pydantic import BaseModel
 from whatsapp import (
+    chat_display_names,
+    readable_chat_name,
     search_contacts as whatsapp_search_contacts,
     list_messages as whatsapp_list_messages,
     list_chats as whatsapp_list_chats,
@@ -69,6 +73,15 @@ def list_messages(
     )
     return messages
 
+class ChatSummary(BaseModel):
+    name: str
+    is_group: bool
+    last_message_time: datetime | None
+    last_message: str | None
+    last_sender: str | None
+    last_is_from_me: bool | None
+
+
 @mcp.tool()
 def list_chats(
     query: Optional[str] = None,
@@ -76,8 +89,8 @@ def list_chats(
     page: int = 0,
     include_last_message: bool = True,
     sort_by: str = "last_active"
-) -> List[Dict[str, Any]]:
-    """Get WhatsApp chats matching specified criteria.
+) -> list[ChatSummary]:
+    """Get WhatsApp chat names and optional previews. Present chats and senders by name.
     
     Args:
         query: Optional search term to filter chats by name or JID
@@ -93,7 +106,34 @@ def list_chats(
         include_last_message=include_last_message,
         sort_by=sort_by
     )
-    return chats
+    identities: set[str] = set()
+    for chat in chats:
+        if not chat.is_group and not readable_chat_name(chat.name):
+            identities.add(chat.jid)
+        if chat.last_sender and not chat.last_is_from_me:
+            identities.add(chat.last_sender)
+    names = chat_display_names(identities)
+
+    summaries = []
+    for chat in chats:
+        name = readable_chat_name(chat.name) or names.get(chat.jid)
+        sender = None
+        if chat.last_is_from_me:
+            sender = "You"
+        elif chat.last_sender:
+            sender = names.get(chat.last_sender) or readable_chat_name(chat.last_sender)
+            if not sender and chat.last_sender.split("@", 1)[0] == chat.jid.split("@", 1)[0]:
+                sender = name
+            sender = sender or "Unknown sender"
+        summaries.append(ChatSummary(
+            name=name or ("Unnamed group" if chat.is_group else "Unknown contact"),
+            is_group=chat.is_group,
+            last_message_time=chat.last_message_time,
+            last_message=chat.last_message,
+            last_sender=sender,
+            last_is_from_me=chat.last_is_from_me,
+        ))
+    return summaries
 
 @mcp.tool()
 def get_chat(chat_jid: str, include_last_message: bool = True) -> Dict[str, Any]:
