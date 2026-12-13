@@ -6,6 +6,7 @@ from datetime import datetime
 from dataclasses import dataclass
 from typing import Optional, List, Tuple
 import os.path
+from pydantic import BaseModel
 import requests
 import json
 import audio
@@ -40,9 +41,8 @@ class Chat:
         """Determine if chat is a group based on JID pattern."""
         return self.jid.endswith("@g.us")
 
-@dataclass
-class Contact:
-    phone_number: str
+class Contact(BaseModel):
+    phone_number: str | None
     name: Optional[str]
     jid: str
 
@@ -184,9 +184,23 @@ def list_messages(
                     "SELECT DISTINCT sender FROM messages WHERE is_from_me = 0 AND sender IS NOT NULL"
                 )
             }
-            sender_names = matching_names(senders, person, address_names)
+            keys = contact_keys(senders)
+            if number := phone_number(person):
+                names = {number: person}
+            else:
+                contacts = search_contacts(person, address_names)
+                names = {
+                    contact.phone_number or contact.jid: contact.name
+                    for contact in contacts if contact.name
+                }
+                # Group senders may have no direct chat.
+                for sender, name in matching_names(senders, person, address_names).items():
+                    names.setdefault(keys[sender], name)
+            if len(names) > 1:
+                raise ValueError("Multiple WhatsApp contacts match. Use a full name or phone number.")
+            sender_names = {sender: names[key] for sender, key in keys.items() if key in names}
             if not sender_names:
-                raise ValueError("No matching WhatsApp sender name. If names are missing on Mac, run whatsapp-bridge setup-imessage.")
+                raise ValueError("No matching incoming WhatsApp sender. Try a full name or phone number.")
             placeholders = ", ".join("?" for _ in sender_names)
             where_clauses.append(f"messages.is_from_me = 0 AND messages.sender IN ({placeholders})")
             params.extend(sender_names)
@@ -232,7 +246,8 @@ def list_messages(
                     "content": msg.content,
                     "is_from_me": False,
                     "media_type": msg.media_type,
-                    **({"id": msg.id, "chat_jid": msg.chat_jid} if msg.media_type else {}),
+                    "id": msg.id,
+                    "chat_jid": msg.chat_jid,
                 }
                 for msg in result
             ]
@@ -517,46 +532,65 @@ def contact_jid_aliases(conn: sqlite3.Connection, jids: list[str]) -> dict[str, 
     return {jid: aliases[jid] for jid in jids if jid in aliases}
 
 
-def search_contacts(query: str) -> List[Contact]:
-    """Search contacts by name or phone number."""
-    try:
-        conn = sqlite3.connect(MESSAGES_DB_PATH)
-        cursor = conn.cursor()
-        
-        # Split query into characters to support partial matching
-        search_pattern = '%' +query + '%'
-        
-        cursor.execute("""
-            SELECT DISTINCT 
-                jid,
-                name
-            FROM chats
-            WHERE 
-                (LOWER(name) LIKE LOWER(?) OR LOWER(jid) LIKE LOWER(?))
-                AND jid NOT LIKE '%@g.us'
-            ORDER BY name, jid
-            LIMIT 50
-        """, (search_pattern, search_pattern))
-        
-        contacts = cursor.fetchall()
-        
-        result = []
-        for contact_data in contacts:
-            contact = Contact(
-                phone_number=contact_data[0].split('@')[0],
-                name=contact_data[1],
-                jid=contact_data[0]
-            )
-            result.append(contact)
-            
-        return result
-        
-    except sqlite3.Error as e:
-        print(f"Database error: {e}")
+def phone_number(value: str) -> str | None:
+    """Compare complete phone handles without guessing a country code."""
+    compact = re.sub(r"[ ().-]", "", value)
+    return compact.lstrip("+") if re.fullmatch(r"\+?[0-9]+", compact) else None
+
+
+def contact_keys(identities: set[str]) -> dict[str, str]:
+    """Resolve linked IDs only with a verified mapping, never as phone numbers."""
+    db = Path(MESSAGES_DB_PATH).resolve().with_name("whatsapp.db")
+    lids = [
+        jid if "@" in jid else jid + "@lid"
+        for jid in identities if jid.endswith("@lid") or "@" not in jid
+    ]
+    aliases: dict[str, str] = {}
+    if lids and db.is_file():
+        with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as conn:
+            if conn.execute("SELECT 1 FROM sqlite_master WHERE name='whatsmeow_lid_map'").fetchone():
+                aliases = contact_jid_aliases(conn, lids)
+    # The Go bridge also stores bare sender IDs. Keep known unmapped
+    # linked IDs distinct from phones even when they consist of digits.
+    bare_lids = {jid for jid in lids if jid not in aliases and jid[:-4] in identities}
+    if bare_lids:
+        with closing(sqlite3.connect(MESSAGES_DB_PATH)) as conn:
+            for (jid,) in conn.execute("SELECT jid FROM chats WHERE jid LIKE '%@lid'"):
+                if jid in bare_lids:
+                    aliases[jid] = jid
+    keys: dict[str, str] = {}
+    for identity in identities:
+        jid = identity if "@" in identity else identity + "@lid"
+        resolved = aliases.get(jid, identity)
+        keys[identity] = resolved.removesuffix("@s.whatsapp.net").removeprefix("+")
+    return keys
+
+
+def search_contacts(query: str, address_names: dict[str, str] | None = None) -> list[Contact]:
+    """Resolve direct chats using the same display names as chat search."""
+    db = Path(MESSAGES_DB_PATH).resolve()
+    if not db.is_file():
         return []
-    finally:
-        if 'conn' in locals():
-            conn.close()
+    with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as conn:
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='chats'").fetchone():
+            return []
+        jids = {jid for (jid,) in conn.execute(
+            "SELECT jid FROM chats WHERE jid LIKE '%@s.whatsapp.net' OR jid LIKE '%@lid'"
+        )}
+    names = chat_display_names(jids, address_names)
+    keys = contact_keys(jids)
+    number = phone_number(query)
+    terms = query.casefold().split()
+    contacts: dict[str, Contact] = {}
+    for jid in sorted(jids, key=lambda value: value.endswith("@lid")):
+        key = keys[jid]
+        name = names.get(jid)
+        if (number and number in key and key.isdigit()) or query in jid or (
+            name and all(term in name.casefold() for term in terms)
+        ):
+            if key not in contacts or not contacts[key].name:
+                contacts[key] = Contact(phone_number=key if key.isdigit() else None, name=name, jid=jid)
+    return sorted(contacts.values(), key=lambda contact: (contact.name or "", contact.jid))
 
 
 def get_contact_chats(jid: str, limit: int = 20, page: int = 0) -> List[Chat]:

@@ -7,6 +7,8 @@ import subprocess
 import sys
 from typing import Any, Literal
 
+from whatsapp import phone_number, search_contacts
+
 SUPPORT = Path.home() / "Library/Application Support/WhatsApp Bridge"
 CONSENT = SUPPORT / "imessage-enabled"
 CONTACT_NAMES = SUPPORT / "contact-names-enabled"
@@ -86,11 +88,65 @@ def matches_name(name: str, query: str) -> bool:
     return all(part in name.casefold() for part in query.casefold().split())
 
 
+def handle_key(handle: str) -> str:
+    return phone_number(handle) or handle.casefold()
+
+
+def chat_handles(row: dict[str, Any]) -> set[str]:
+    if not row.get("is_group") and row.get("identifier"):
+        return {row["identifier"]}
+    return {handle for handle in row.get("participants") or [] if handle}
+
+
+def matching_people(chats: list[dict[str, Any]], query: str) -> dict[str, str]:
+    if number := phone_number(query):
+        return {number: query}
+    if not query.strip():
+        raise ValueError("Enter a name or phone number.")
+    # An unmapped linked ID counts for ambiguity, but its digits alone
+    # are never a phone handle.
+    people = {
+        contact.phone_number or contact.jid: contact.name
+        for contact in search_contacts(query)
+        if contact.name and matches_name(contact.name, query)
+    }
+    for chat in chats:
+        if chat.get("is_group"):
+            continue
+        name = chat_name(chat)
+        if name != "Unknown contact" and matches_name(name, query):
+            for handle in chat_handles(chat):
+                people[handle_key(handle)] = name
+    return people
+
+
+def missing_match(chats: list[dict[str, Any]]) -> ValueError:
+    message = "No matching Apple Messages conversation. Try a full phone number including country code."
+    if not CONTACT_NAMES.is_file():
+        message += " Contact-name lookup is disabled. Run whatsapp-bridge setup-imessage to enable it."
+    elif not any(not row.get("is_group") and row.get("contact_name") for row in chats):
+        message += " Contact lookup is enabled but returned no direct contact names."
+    return ValueError(message)
+
+
 def list_chats(limit: int, query: str | None = None, page: int = 0) -> list[dict[str, Any]]:
     if query:
-        rows = [row for row in chat_rows() if matches_name(chat_name(row), query)]
+        chats = chat_rows()
+        people = matching_people(chats, query)
+        rows = []
+        for chat in chats:
+            keys = {handle_key(handle) for handle in chat_handles(chat)} & people.keys()
+            if chat.get("is_group"):
+                if keys or matches_name(chat_name(chat), query):
+                    rows.append(chat)
+            elif keys or (chat_name(chat) != "Unknown contact" and matches_name(chat_name(chat), query)):
+                if chat_name(chat) == "Unknown contact" and len(keys) == 1:
+                    chat = {**chat, "contact_name": people[next(iter(keys))]}
+                rows.append(chat)
         if not rows:
-            raise ValueError("No matching Apple Messages chat name. If names are missing, run whatsapp-bridge setup-imessage on this Mac.")
+            raise missing_match(chats)
+        # Keep a direct conversation visible even for prolific group members.
+        rows.sort(key=lambda row: bool(row.get("is_group")))
         rows = rows[page * limit:(page + 1) * limit]
     else:
         rows = read("chats", "--limit", str((page + 1) * limit))[page * limit:]
@@ -112,22 +168,31 @@ def list_messages(
 ) -> list[dict[str, Any]]:
     if person:
         if chat_id is not None or query is not None:
-            raise ValueError("Use person to find incoming messages by sender name without chat_id or query.")
+            raise ValueError("Use a sender name or phone number without chat_id or query.")
         chats = chat_rows()
-        direct = [row for row in chats if not row.get("is_group") and matches_name(chat_name(row), person)]
-        handles = {row["identifier"] for row in direct if row.get("identifier")}
-        if not handles:
-            raise ValueError("No matching Apple Messages contact. If names are missing, run whatsapp-bridge setup-imessage.")
+        people = matching_people(chats, person)
+        if len(people) > 1:
+            raise ValueError("Multiple contacts match. Use a full name or phone number.")
+        if not people:
+            raise missing_match(chats)
+        key, name = next(iter(people.items()))
+        found = False
         end = (page + 1) * limit
         rows = []
         for chat in chats:
-            if chat not in direct and not handles.intersection(chat.get("participants") or []):
+            handles = {handle for handle in chat_handles(chat) if handle_key(handle) == key}
+            if not handles:
                 continue
+            found = True
             args = history_args(chat["id"], after, before, end)
             args.extend(["--participants", ",".join(sorted(handles))])
             for row in read("history", *args):
-                if not row.get("is_from_me") and row.get("sender") in handles:
+                if not row.get("is_from_me") and handle_key(row.get("sender") or "") == key:
+                    row["sender_name"] = row.get("sender_name") or name
+                    row["chat_name"] = chat_name(chat) if chat.get("is_group") else name
                     rows.append(row)
+        if not found:
+            raise missing_match(chats)
         rows.sort(key=lambda row: (row.get("created_at") or "", row.get("id") or 0), reverse=True)
         return [message_summary(row) for row in rows[page * limit:end]]
 

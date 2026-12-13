@@ -1,10 +1,12 @@
 from datetime import datetime
 from typing import List, Dict, Any, Literal, Optional
 from mcp.server.fastmcp import FastMCP
+from mcp.types import TextContent
 from pydantic import BaseModel
 import imessage
 from whatsapp import (
     chat_display_names,
+    phone_number,
     readable_chat_name,
     search_contacts as whatsapp_search_contacts,
     list_messages as whatsapp_list_messages,
@@ -20,8 +22,26 @@ from whatsapp import (
     download_media as whatsapp_download_media
 )
 
-# Initialize FastMCP server
-mcp = FastMCP("whatsapp")
+
+class BridgeServer(FastMCP):
+    async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
+        """Always give text-only clients a visible result for an empty page."""
+        result = await super().call_tool(name, arguments)
+        # Packaged FastMCP returns blocks. Newer versions also return structured data.
+        blocks = result[0] if isinstance(result, tuple) else result
+        if blocks == []:
+            label = {
+                "search_contacts": "contacts",
+                "list_chats": "chats",
+                "get_contact_chats": "chats",
+                "list_messages": "messages",
+            }.get(name, "results")
+            fallback = [TextContent(type="text", text=f"No {label} found for this request.")]
+            return (fallback, result[1]) if isinstance(result, tuple) else fallback
+        return result
+
+
+mcp = BridgeServer("whatsapp")
 
 MessageType = Literal["whatsapp", "imessage"]
 
@@ -32,8 +52,8 @@ def search_contacts(query: str) -> List[Dict[str, Any]]:
     Args:
         query: Search term to match against contact names or phone numbers
     """
-    contacts = whatsapp_search_contacts(query)
-    return contacts
+    contacts = whatsapp_search_contacts(query, imessage.contacts_for_whatsapp())
+    return [contact.model_dump() for contact in contacts[:50]]
 
 @mcp.tool()
 def list_messages(
@@ -50,13 +70,13 @@ def list_messages(
     type: MessageType = "whatsapp",
     chat_id: int | None = None,
     person: str | None = None,
-) -> List[Dict[str, Any]]:
+) -> str | List[Dict[str, Any]]:
     """Search message text or read chat history from WhatsApp or Apple Messages.
     
     Args:
         after: ISO-8601 lower bound. For iMessage, use a timezone and chat_id
         before: ISO-8601 upper bound. For iMessage, use a timezone and chat_id
-        sender_phone_number: WhatsApp-only sender filter
+        sender_phone_number: Sender phone number including country code for either service
         chat_jid: WhatsApp-only chat filter
         query: Search message text. For iMessage, searches all chats and is used without chat_id
         limit: Maximum number of messages to return (default 20)
@@ -66,13 +86,17 @@ def list_messages(
         context_after: WhatsApp-only number of messages after each match (default 1)
         type: Use "whatsapp" (default) or "imessage" (includes SMS on this Mac)
         chat_id: Apple Messages chat ID from list_chats(type="imessage"). Use this, query, or person
-        person: Name of the sender. Returns incoming messages from matching contacts
+        person: Sender name or full phone number. Returns incoming messages from one person
     """
     if person is not None and not person.strip():
         raise ValueError("Enter a person’s name.")
     if type == "imessage":
-        if sender_phone_number is not None or chat_jid is not None:
-            raise ValueError("Apple Messages uses person, chat_id, or query.")
+        if chat_jid is not None:
+            raise ValueError("Use chat_id for Apple Messages.")
+        if sender_phone_number is not None:
+            if person is not None or not phone_number(sender_phone_number):
+                raise ValueError("Use a full sender_phone_number without person.")
+            person = sender_phone_number
         if page < 0 or (page and not person):
             raise ValueError("Apple Messages pagination requires person and a nonnegative page.")
         return imessage.list_messages(
@@ -97,6 +121,7 @@ def list_messages(
     return messages
 
 class ChatSummary(BaseModel):
+    chat_jid: str
     name: str
     is_group: bool
     last_message_time: datetime | None
@@ -117,7 +142,7 @@ def list_chats(
     """List chats from WhatsApp or Apple Messages. Present chats and senders by name.
     
     Args:
-        query: Search chats by contact or group name. Also accepts a WhatsApp JID
+        query: Search chats by contact name, phone number or group name. Also accepts a WhatsApp JID
         limit: Maximum number of chats to return (default 20)
         page: Page number (default 0)
         include_last_message: WhatsApp-only last message preview (default True)
@@ -157,6 +182,7 @@ def list_chats(
                 sender = name
             sender = sender or "Unknown sender"
         summaries.append(ChatSummary(
+            chat_jid=chat.jid,
             name=name or ("Unnamed group" if chat.is_group else "Unknown contact"),
             is_group=chat.is_group,
             last_message_time=chat.last_message_time,
