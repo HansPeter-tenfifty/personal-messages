@@ -1,15 +1,15 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "whatsapp-bridge",
-  "version": "0.1.1",
-  "description": "Find chats, search messages, and retrieve attachments through your local WhatsApp bridge.",
+  "version": "0.1.2",
+  "description": "Find chats and search messages in WhatsApp and Apple Messages on your Mac.",
   "extensions": {
     "com.openai": {
       "requires_local_executor": true,
       "interface": {
         "displayName": "WhatsApp Bridge",
-        "shortDescription": "Search your WhatsApp chats",
-        "longDescription": "Use the WhatsApp tools from the bridge already running on your Mac.",
+        "shortDescription": "Search WhatsApp and Apple Messages",
+        "longDescription": "Use your local WhatsApp bridge and opt in to Apple Messages on your Mac.",
         "category": "Productivity"
       }
     }

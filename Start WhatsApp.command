@@ -111,23 +111,69 @@ show_pairing() {
 }
 
 register_chatgpt() {
-    if [[ ! -x "$data_dir/mcp" ]]; then
-        if [[ ! -x "$root/python/bin/python3" ]]; then
-            echo 'Run setup before adding the ChatGPT Work plugin.' >&2
-            return 1
-        fi
+    local source="$root" python="$root/python/bin/python3"
+    if [[ -x "$python" ]]; then
         install_runtime
+        source="$data_dir/marketplace"
+        mkdir -p "$source/.agents/plugins" "$source/plugins/whatsapp-bridge"
+        cp "$root/.agents/plugins/marketplace.json" "$source/.agents/plugins/"
+        cp "$root/plugins/whatsapp-bridge/"{plugin.json,mcp.json,start-mcp.sh} "$source/plugins/whatsapp-bridge/"
+    elif [[ ! -x "$data_dir/mcp" ]]; then
+        echo 'Run setup before adding the ChatGPT Work plugin.' >&2
+        return 1
     fi
-    local chatgpt_app chatgpt_cli
+
+    local chatgpt_app chatgpt_cli current marketplaces
     for chatgpt_app in /Applications/ChatGPT.app "$HOME/Applications/ChatGPT.app"; do
         chatgpt_cli="$chatgpt_app/Contents/Resources/codex-cli/bin/codex"
-        if [[ -x "$chatgpt_cli" ]]; then
-            "$chatgpt_cli" plugin marketplace add "$root"
-            return
+        if [[ ! -x "$chatgpt_cli" ]]; then
+            continue
         fi
+        if [[ -x "$python" ]]; then
+            marketplaces=$("$chatgpt_cli" plugin marketplace list --json)
+            current=$(printf '%s' "$marketplaces" | "$python" -B -c '
+import json, sys
+for marketplace in json.load(sys.stdin)["marketplaces"]:
+    if marketplace["name"] == "whatsapp-local":
+        print(marketplace["root"])
+        break
+')
+            source=$(cd "$source" && pwd -P)
+            if [[ "$current" == "$source" ]]; then
+                return
+            fi
+            if [[ -n "$current" ]]; then
+                "$chatgpt_cli" plugin marketplace remove whatsapp-local
+            fi
+            if ! "$chatgpt_cli" plugin marketplace add "$source"; then
+                if [[ -n "$current" && -d "$current" ]]; then
+                    "$chatgpt_cli" plugin marketplace add "$current" || true
+                fi
+                return 1
+            fi
+        else
+            "$chatgpt_cli" plugin marketplace add "$source"
+        fi
+        return
     done
     echo 'Install or update the ChatGPT desktop app in Applications, then try again.' >&2
     return 1
+}
+
+update_homebrew() {
+    local formula=hp2706/whatsapp/whatsapp-bridge prefix
+    prefix=$(brew --prefix "$formula" 2>/dev/null || true)
+    if [[ -z "$prefix" || "$root" != "$prefix/libexec" ]]; then
+        echo 'Use the Homebrew installation to run an in-place update.' >&2
+        return 1
+    fi
+
+    HOMEBREW_NO_INSTALL_CLEANUP=1 brew upgrade "$formula"
+    if is_loaded; then
+        unload_service
+        launchctl bootstrap "$domain" "$plist"
+    fi
+    echo 'Update complete. Open a new desktop chat to load the updated tools.'
 }
 
 case "${1:-start}" in
@@ -186,11 +232,14 @@ case "${1:-start}" in
         esac
         "$root/python/bin/python3" -B "$server/imessage.py" "$operation"
         ;;
+    update)
+        update_homebrew
+        ;;
     register-chatgpt)
         register_chatgpt
         ;;
     *)
-        echo 'Usage: Start WhatsApp.command [start|install|stop|status|setup-chatgpt|register-chatgpt|setup-imessage|disable-imessage|imessage-status]' >&2
+        echo 'Usage: Start WhatsApp.command [start|install|stop|status|setup-chatgpt|register-chatgpt|setup-imessage|disable-imessage|imessage-status|update]' >&2
         exit 2
         ;;
 esac

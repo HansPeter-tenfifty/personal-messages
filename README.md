@@ -11,6 +11,10 @@ whatsapp-bridge setup-chatgpt
 
 Scan the QR code in WhatsApp under **Linked Devices → Link a Device**. After pairing, quit and reopen ChatGPT desktop, then choose **Work → Plugins → WhatsApp Local → WhatsApp Bridge → Install**. The Homebrew formula includes the compiled bridge and its Python runtime for Apple Silicon. Use `whatsapp-bridge stop` before uninstalling it.
 
+Run `whatsapp-bridge update` to upgrade through Homebrew and reload sync if
+it is running. The linked device session and WhatsApp history live in
+`~/Library/Application Support/WhatsApp Bridge` and carry over to the upgrade.
+
 To package the command-line release, build the app and then run `./macos/build-cli.sh '/path/to/WhatsApp Bridge.app' /path/to/WhatsApp-Bridge-macOS-Apple-Silicon-cli.tar.gz`.
 
 ### Packaged app
