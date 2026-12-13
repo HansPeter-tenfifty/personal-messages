@@ -1,5 +1,49 @@
 # WhatsApp MCP Server
 
+## Set up on a Mac
+
+### Packaged app
+
+1. Download the Apple Silicon ZIP from [GitHub Releases](https://github.com/HansPeter-tenfifty/whatsapp-mcp/releases), extract it, and move **WhatsApp Bridge.app** to Applications.
+2. Open the app and click **Start Sync**, or run the setup command below in Terminal. Scan the QR code from WhatsApp’s **Linked Devices → Link a Device** menu.
+3. If you used the app, click **Add to ChatGPT Work** after pairing. Quit and reopen ChatGPT desktop, then choose **Work → Plugins → WhatsApp Local → WhatsApp Bridge → Install**.
+
+```bash
+/bin/bash '/Applications/WhatsApp Bridge.app/Contents/Resources/Start WhatsApp.command' setup-chatgpt
+```
+
+The packaged app bundles the bridge, Python, and the MCP dependencies. It requires an Apple Silicon Mac with macOS 13 or later. Close the window after connecting, or use **Pause Sync** to stop the background job until you start it again.
+
+To build the app from this checkout, run `./macos/build-app.sh` on a Mac with Go, Apple’s build tools, `uv`, and a `uv`-managed Python 3.11 (`uv python install 3.11`). The build is for the build Mac’s architecture. The resulting app is locally signed. For direct distribution, sign it with Developer ID and notarize the final download with Apple.
+
+### Run from source
+
+1. Open **Start WhatsApp.command** from this folder. The source checkout needs Go, the Xcode Command Line Tools, and `uv` for the first build.
+2. On your phone, open **WhatsApp → Linked Devices → Link a Device** and scan the QR code. The window updates the code as WhatsApp rotates it.
+3. When you see **WhatsApp is connected**, close the setup window. The macOS background job starts again after you sign in following a reboot.
+
+From Terminal, the same setup is `./"Start WhatsApp.command"`. Open **Stop WhatsApp.command** to pause sync and keep it paused across restarts. Open **Start WhatsApp.command** again to resume with the existing pairing. Sync pauses while the Mac sleeps or is off. WhatsApp may catch up after reconnecting, but coverage during a gap is not guaranteed.
+
+### ChatGPT Work on desktop
+
+In the packaged app, pair WhatsApp and click **Add to ChatGPT Work**. Quit and reopen ChatGPT desktop, open **Work → Plugins**, select **WhatsApp Local**, then install **WhatsApp Bridge**. The plugin runs locally on the paired Mac. For a build from source, setup registers the **WhatsApp Local** marketplace if the Codex CLI is installed.
+
+The tools include `list_chats`, `list_messages`, `search_contacts`, `get_message_context`, `download_media`, and sending tools. Keep the checkout in place so the background job and plugin can find it.
+
+## Set up on Windows
+
+Extract **WhatsApp-Bridge-Windows-x64.zip** to a folder you plan to keep. Open **WhatsApp Bridge.exe**, click **Start Sync**, and scan the code from WhatsApp’s **Linked Devices → Link a Device** menu. Keep the whole extracted folder together. The ZIP includes the bridge and its Python runtime.
+
+After setup, Windows Task Scheduler starts the bridge when you sign in. Use **Pause Sync** in the app to stop it and disable startup until you resume. Closing the window keeps the task running. Chats and the paired session are stored in `%LOCALAPPDATA%\WhatsApp Bridge`.
+
+## Connect Claude Desktop on Mac or Windows
+
+Start the bridge app and pair WhatsApp first. In Claude Desktop, open **Settings → Desktop app → Extensions → Manage**. Under **Advanced settings**, choose **Install Extension** and select `WhatsApp-Bridge.mcpb`. Then look for **WhatsApp Bridge** under **+ → Connectors** in a chat. Existing workspace policies may control which desktop extensions can be installed.
+
+The extension connects to the same bridge and database as the standalone app. If you also use ChatGPT, pair your WhatsApp account only once.
+
+Build the Windows ZIP with `./windows/build-app.sh` and build the Claude extension with `./claude/build-extension.sh`. These commands are for release builders. Recipients use the generated ZIP or `.mcpb` and do not need the build tools.
+
 This is a Model Context Protocol (MCP) server for WhatsApp.
 
 With this you can search and read your personal Whatsapp messages (including images, videos, documents, and audio messages), search your contacts and send messages to either individuals or groups. You can also send media files including images, videos, documents, and audio messages.

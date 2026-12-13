@@ -1,3 +1,7 @@
 *.db
+/whatsapp-bridge/store/
+/whatsapp-bridge/whatsapp-bridge
+/whatsapp-bridge/whatsapp-bridge.updated
+/dist/
 claude_desktop_config.json
 whatsapp.log

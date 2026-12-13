@@ -17,7 +17,6 @@ import (
 	"syscall"
 	"time"
 
-	_ "github.com/mattn/go-sqlite3"
 	"github.com/mdp/qrterminal"
 	"rsc.io/qr"
 
@@ -55,7 +54,7 @@ func NewMessageStore() (*MessageStore, error) {
 	}
 
 	// Open SQLite database for messages
-	db, err := sql.Open("sqlite3", "file:store/messages.db?_foreign_keys=on")
+	db, err := sql.Open(sqliteDriver, "file:store/messages.db?"+sqliteForeignKeys)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open message database: %v", err)
 	}
@@ -667,17 +666,20 @@ func extractDirectPathFromURL(url string) string {
 		return url // Return original URL if parsing fails
 	}
 
-	pathPart := parts[1]
-
-	// Remove query parameters
-	pathPart = strings.SplitN(pathPart, "?", 2)[0]
-
-	// Create proper direct path format
-	return "/" + pathPart
+	// The media download requires WhatsApp's signed query parameters.
+	return "/" + parts[1]
 }
 
 // Start a REST API server to expose the WhatsApp client functionality
 func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port int) {
+	http.HandleFunc("/api/status", func(w http.ResponseWriter, r *http.Request) {
+		if !client.IsConnected() || !client.IsLoggedIn() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+
 	// Handler for sending messages
 	http.HandleFunc("/api/send", func(w http.ResponseWriter, r *http.Request) {
 		// Only allow POST requests
@@ -788,6 +790,10 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 }
 
 func main() {
+	os.Exit(runBridge())
+}
+
+func runBridge() int {
 	// Set up logger
 	logger := waLog.Stdout("Client", "INFO", true)
 	logger.Infof("Starting WhatsApp client...")
@@ -798,13 +804,13 @@ func main() {
 	// Create directory for database if it doesn't exist
 	if err := os.MkdirAll("store", 0755); err != nil {
 		logger.Errorf("Failed to create store directory: %v", err)
-		return
+		return 1
 	}
 
-	container, err := sqlstore.New(context.Background(), "sqlite3", "file:store/whatsapp.db?_foreign_keys=on", dbLog)
+	container, err := sqlstore.New(context.Background(), "sqlite3", "file:store/whatsapp.db?"+sqliteForeignKeys, dbLog)
 	if err != nil {
 		logger.Errorf("Failed to connect to database: %v", err)
-		return
+		return 1
 	}
 
 	// Get device store - This contains session information
@@ -816,7 +822,7 @@ func main() {
 			logger.Infof("Created new device")
 		} else {
 			logger.Errorf("Failed to get device: %v", err)
-			return
+			return 1
 		}
 	}
 
@@ -824,14 +830,14 @@ func main() {
 	client := whatsmeow.NewClient(deviceStore, logger)
 	if client == nil {
 		logger.Errorf("Failed to create WhatsApp client")
-		return
+		return 1
 	}
 
 	// Initialize message store
 	messageStore, err := NewMessageStore()
 	if err != nil {
 		logger.Errorf("Failed to initialize message store: %v", err)
-		return
+		return 1
 	}
 	defer messageStore.Close()
 
@@ -854,20 +860,24 @@ func main() {
 		}
 	})
 
-	// Create channel to track connection success
-	connected := make(chan bool, 1)
-
 	// Connect to WhatsApp
 	if client.Store.ID == nil {
 		// No ID stored, this is a new client, need to pair with phone
-		qrChan, _ := client.GetQRChannel(context.Background())
+		os.Remove("store/pairing-display.txt")
+		os.Remove("store/pairing-qr.png")
+		qrChan, err := client.GetQRChannel(context.Background())
+		if err != nil {
+			logger.Errorf("Failed to start pairing: %v", err)
+			return 1
+		}
 		err = client.Connect()
 		if err != nil {
 			logger.Errorf("Failed to connect: %v", err)
-			return
+			return 1
 		}
 
 		// Print QR code for pairing with phone
+		paired := false
 		for evt := range qrChan {
 			if evt.Event == "code" {
 				fmt.Println("\nScan this QR code with your WhatsApp app:")
@@ -884,7 +894,12 @@ func main() {
 						logger.Errorf("Failed to write QR pairing code: %v", err)
 					}
 				}
-				qrterminal.GenerateHalfBlock(evt.Code, qrterminal.L, os.Stdout)
+				var terminalQR bytes.Buffer
+				qrterminal.GenerateHalfBlock(evt.Code, qrterminal.L, &terminalQR)
+				if err := writePairingDisplay(terminalQR.Bytes()); err != nil {
+					logger.Warnf("Could not update the pairing display: %v", err)
+				}
+				os.Stdout.Write(terminalQR.Bytes())
 				if pairPhone := os.Getenv("WHATSAPP_PAIR_PHONE"); pairPhone != "" {
 					linkingCode, err := client.PairPhone(context.Background(), pairPhone, true, whatsmeow.PairClientMacOS, "Chrome (macOS)")
 					if err != nil {
@@ -897,27 +912,25 @@ func main() {
 					}
 				}
 			} else if evt.Event == "success" {
-				connected <- true
+				paired = true
 				break
 			}
 		}
+		os.Remove("store/pairing-display.txt")
+		os.Remove("store/pairing-qr.png")
 
-		// Wait for connection
-		select {
-		case <-connected:
-			fmt.Println("\nSuccessfully connected and authenticated!")
-		case <-time.After(3 * time.Minute):
-			logger.Errorf("Timeout waiting for QR code scan")
-			return
+		if !paired {
+			logger.Warnf("WhatsApp pairing ended without a linked device")
+			return 1
 		}
+		fmt.Println("\nSuccessfully connected and authenticated!")
 	} else {
 		// Already logged in, just connect
 		err = client.Connect()
 		if err != nil {
 			logger.Errorf("Failed to connect: %v", err)
-			return
+			return 1
 		}
-		connected <- true
 	}
 
 	// Wait a moment for connection to stabilize
@@ -925,7 +938,7 @@ func main() {
 
 	if !client.IsConnected() {
 		logger.Errorf("Failed to establish stable connection")
-		return
+		return 1
 	}
 
 	fmt.Println("\n✓ Connected to WhatsApp! Type 'help' for commands.")
@@ -945,6 +958,24 @@ func main() {
 	fmt.Println("Disconnecting...")
 	// Disconnect client
 	client.Disconnect()
+	return 0
+}
+
+func writePairingDisplay(display []byte) error {
+	file, err := os.CreateTemp("store", "pairing-display-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(file.Name())
+	_, writeErr := file.Write(display)
+	closeErr := file.Close()
+	if writeErr != nil {
+		return writeErr
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	return os.Rename(file.Name(), "store/pairing-display.txt")
 }
 
 // GetChatName determines the appropriate name for a chat based on JID and other info
