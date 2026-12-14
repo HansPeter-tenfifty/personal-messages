@@ -161,7 +161,7 @@ for marketplace in json.load(sys.stdin)["marketplaces"]:
 }
 
 update_homebrew() {
-    local formula=hp2706/whatsapp/whatsapp-bridge prefix
+    local formula=hanspeter-tenfifty/personal-messages/personal-messages prefix
     prefix=$(brew --prefix "$formula" 2>/dev/null || true)
     if [[ -z "$prefix" || "$root" != "$prefix/libexec" ]]; then
         echo 'Use the Homebrew installation to run an in-place update.' >&2

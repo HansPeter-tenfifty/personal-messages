@@ -27,7 +27,7 @@ brew --version
 In the same Terminal window, run this command.
 
 ```bash
-brew install HP2706/whatsapp/personal-messages
+brew install hanspeter-tenfifty/personal-messages/personal-messages
 ```
 
 ### 3. Start the bridge and pair your phone
@@ -88,7 +88,16 @@ If a conversation has no name, the bridge can match it by phone number across ap
 
 ## Update an existing installation
 
-If you used `messages-bridge` or `whatsapp-bridge`, run `brew update && whatsapp-bridge update` once. Both older commands still work. Your pairing and history stay in the original data folder.
+If you installed from the previous `hp2706/whatsapp` tap, switch to the new tap once. Stop the service and unlink the old formula before installing the new one. Your pairing and history stay in the original data folder.
+
+```bash
+whatsapp-bridge stop
+brew unlink whatsapp-bridge
+brew install hanspeter-tenfifty/personal-messages/personal-messages
+personal-messages start
+```
+
+The commands `messages-bridge` and `whatsapp-bridge` also work with the new installation.
 
 To refresh the desktop labels, run `personal-messages register-chatgpt` and restart ChatGPT, or install the updated Claude extension from step 4.
 
