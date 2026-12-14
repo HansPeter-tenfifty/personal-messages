@@ -1,4 +1,5 @@
 import asyncio
+import json
 import sqlite3
 import tempfile
 import unittest
@@ -6,6 +7,8 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
+
+from mcp.server.fastmcp.exceptions import ToolError
 
 import imessage
 import main
@@ -117,6 +120,71 @@ class LookupTests(unittest.TestCase):
             main.list_messages(type="imessage", person="Johanne")
         with patch.object(whatsapp, "MESSAGES_DB_PATH", str(self.root / "absent.db")):
             self.assertEqual(main.list_chats(type="imessage", query="Johanne")[0]["chat_id"], 3)
+
+    def test_get_chat_with_and_without_message_preview(self) -> None:
+        jid = "4512345678@s.whatsapp.net"
+        with sqlite3.connect(self.db) as db:
+            db.execute("UPDATE chats SET last_message_time = '2026-12-02' WHERE jid = ?", (jid,))
+
+        async def read_chat(include_last_message: bool) -> dict[str, Any]:
+            result = await main.mcp.call_tool(
+                "get_chat", {"chat_jid": jid, "include_last_message": include_last_message},
+            )
+            blocks = result[0] if isinstance(result, tuple) else result
+            return json.loads(blocks[0].text)
+
+        metadata = asyncio.run(read_chat(False))
+        self.assertEqual(metadata["jid"], jid)
+        self.assertIsNone(metadata["last_message"])
+        self.assertIsNone(metadata["last_sender"])
+        self.assertIsNone(metadata["last_is_from_me"])
+        self.assertEqual(asyncio.run(read_chat(True))["last_message"], "reply")
+        self.assertIsNone(whatsapp.get_chat("4512345678", include_last_message=False))
+
+    def test_contact_chats_page_by_chat_and_include_bare_group_sender(self) -> None:
+        jid = "4512345678@s.whatsapp.net"
+        with sqlite3.connect(self.db) as db:
+            db.executescript("""
+                INSERT INTO chats VALUES ('group@g.us', 'Test group', '2026-12-03');
+                INSERT INTO messages VALUES
+                    ('c', 'group@g.us', '4512345678', 'incoming', '2026-12-02', 0, NULL),
+                    ('d', 'group@g.us', 'someone-else', 'latest', '2026-12-03', 0, NULL);
+            """)
+
+        first, second = [whatsapp.get_contact_chats(jid, limit=1, page=page) for page in (0, 1)]
+        self.assertEqual([(chat.jid, chat.last_message) for chat in first], [("group@g.us", "latest")])
+        self.assertEqual([chat.jid for chat in second], [jid])
+        self.assertEqual(whatsapp.get_contact_chats(jid, limit=1, page=2), [])
+
+    def test_direct_chat_requires_exact_phone_or_verified_linked_id(self) -> None:
+        jid = "4512345678@s.whatsapp.net"
+        self.assertEqual(whatsapp.get_direct_chat_by_contact("+45 12 34 56 78").jid, jid)
+        for unknown in ("", "123", "nonnumeric"):
+            with self.subTest(phone=unknown):
+                self.assertIsNone(whatsapp.get_direct_chat_by_contact(unknown))
+
+        with sqlite3.connect(self.db) as db:
+            db.execute("INSERT INTO chats VALUES ('9990000@lid', 'Test contact', NULL)")
+        self.assertIsNone(whatsapp.get_direct_chat_by_contact("9990000"))
+        with sqlite3.connect(self.root / "whatsapp.db") as db:
+            db.executescript("""
+                CREATE TABLE whatsmeow_lid_map(lid TEXT, pn TEXT);
+                INSERT INTO whatsmeow_lid_map VALUES ('9990000', '4522222222');
+            """)
+        self.assertEqual(whatsapp.get_direct_chat_by_contact("+45 22 22 22 22").jid, "9990000@lid")
+
+    def test_tool_input_bounds(self) -> None:
+        for tool, args, field in (
+            ("list_chats", {"sort_by": "reverse"}, "sort_by"),
+            ("list_chats", {"limit": -1}, "limit"),
+            ("list_messages", {"page": 2**63}, "page"),
+            ("list_messages", {"context_before": -1}, "context_before"),
+            ("get_contact_chats", {"jid": "test", "limit": 0}, "limit"),
+            ("get_message_context", {"message_id": "a", "after": -1}, "after"),
+        ):
+            with self.subTest(tool=tool, field=field):
+                with self.assertRaisesRegex(ToolError, field):
+                    asyncio.run(main.mcp.call_tool(tool, args))
 
     def test_mcp_empty_pages_have_visible_content(self) -> None:
         cases: list[tuple[str, dict[str, Any], str]] = [

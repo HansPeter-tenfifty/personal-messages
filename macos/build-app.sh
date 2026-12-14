@@ -61,8 +61,8 @@ cat > "$staged_app/Contents/Info.plist" <<'PLIST'
   <key>CFBundleIdentifier</key><string>com.tenfifty.whatsapp-bridge</string>
   <key>CFBundleName</key><string>Personal Messages</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.1.10</string>
-  <key>CFBundleVersion</key><string>11</string>
+  <key>CFBundleShortVersionString</key><string>0.1.11</string>
+  <key>CFBundleVersion</key><string>12</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>
 </dict></plist>

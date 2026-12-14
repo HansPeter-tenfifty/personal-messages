@@ -5,9 +5,13 @@ import (
 	"database/sql"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"math"
 	"math/rand"
+	"mime"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -49,7 +53,7 @@ type MessageStore struct {
 // Initialize message store
 func NewMessageStore() (*MessageStore, error) {
 	// Create directory for database if it doesn't exist
-	if err := os.MkdirAll("store", 0755); err != nil {
+	if err := os.MkdirAll("store", 0700); err != nil {
 		return nil, fmt.Errorf("failed to create store directory: %v", err)
 	}
 
@@ -199,11 +203,12 @@ type SendMessageResponse struct {
 type SendMessageRequest struct {
 	Recipient string `json:"recipient"`
 	Message   string `json:"message"`
-	MediaPath string `json:"media_path,omitempty"`
+	Filename  string `json:"-"`
+	Media     []byte `json:"-"`
 }
 
 // Function to send a WhatsApp message
-func sendWhatsAppMessage(client *whatsmeow.Client, recipient string, message string, mediaPath string) (bool, string) {
+func sendWhatsAppMessage(client *whatsmeow.Client, recipient string, message string, filename string, mediaData []byte) (bool, string) {
 	if !client.IsConnected() {
 		return false, "Not connected to WhatsApp"
 	}
@@ -231,16 +236,8 @@ func sendWhatsAppMessage(client *whatsmeow.Client, recipient string, message str
 
 	msg := &waProto.Message{}
 
-	// Check if we have media to send
-	if mediaPath != "" {
-		// Read media file
-		mediaData, err := os.ReadFile(mediaPath)
-		if err != nil {
-			return false, fmt.Sprintf("Error reading media file: %v", err)
-		}
-
-		// Determine media type and mime type based on file extension
-		fileExt := strings.ToLower(mediaPath[strings.LastIndex(mediaPath, ".")+1:])
+	if filename != "" {
+		fileExt := strings.ToLower(strings.TrimPrefix(filepath.Ext(filename), "."))
 		var mediaType whatsmeow.MediaType
 		var mimeType string
 
@@ -287,8 +284,6 @@ func sendWhatsAppMessage(client *whatsmeow.Client, recipient string, message str
 		if err != nil {
 			return false, fmt.Sprintf("Error uploading media: %v", err)
 		}
-
-		fmt.Println("Media uploaded", resp)
 
 		// Create the appropriate message type based on media type
 		switch mediaType {
@@ -346,7 +341,7 @@ func sendWhatsAppMessage(client *whatsmeow.Client, recipient string, message str
 			}
 		case whatsmeow.MediaDocument:
 			msg.DocumentMessage = &waProto.DocumentMessage{
-				Title:         proto.String(mediaPath[strings.LastIndex(mediaPath, "/")+1:]),
+				Title:         proto.String(filename),
 				Caption:       proto.String(message),
 				Mimetype:      proto.String(mimeType),
 				URL:           &resp.URL,
@@ -554,16 +549,12 @@ func (d *MediaDownloader) GetMediaType() whatsmeow.MediaType {
 }
 
 // Function to download media from a message
-func downloadMedia(client *whatsmeow.Client, messageStore *MessageStore, messageID, chatJID string) (bool, string, string, string, error) {
+func downloadMedia(ctx context.Context, store *os.Root, client *whatsmeow.Client, messageStore *MessageStore, messageID, chatJID string) (bool, string, string, string, error) {
 	// Query the database for the message
 	var mediaType, filename, url string
 	var mediaKey, fileSHA256, fileEncSHA256 []byte
 	var fileLength uint64
 	var err error
-
-	// First, check if we already have this file
-	chatDir := fmt.Sprintf("store/%s", strings.ReplaceAll(chatJID, ":", "_"))
-	localPath := ""
 
 	// Get media info from the database
 	mediaType, filename, url, mediaKey, fileSHA256, fileEncSHA256, fileLength, err = messageStore.GetMediaInfo(messageID, chatJID)
@@ -585,77 +576,51 @@ func downloadMedia(client *whatsmeow.Client, messageStore *MessageStore, message
 		return false, "", "", "", fmt.Errorf("not a media message")
 	}
 
-	// Create directory for the chat if it doesn't exist
-	if err := os.MkdirAll(chatDir, 0755); err != nil {
-		return false, "", "", "", fmt.Errorf("failed to create chat directory: %v", err)
-	}
+	name := mediaCacheName(chatJID, messageID, filename)
+	path, err := cacheDownloadedMedia(store, name, func() ([]byte, error) {
+		// If we don't have all the media info we need, we can't download
+		if url == "" || len(mediaKey) == 0 || len(fileSHA256) == 0 || len(fileEncSHA256) == 0 || fileLength == 0 {
+			return nil, fmt.Errorf("incomplete media information for download")
+		}
 
-	// Generate a local path for the file
-	localPath = fmt.Sprintf("%s/%s", chatDir, filename)
+		fmt.Printf("Attempting to download media for message %s in chat %s...\n", messageID, chatJID)
 
-	// Get absolute path
-	absPath, err := filepath.Abs(localPath)
+		// Extract direct path from URL
+		directPath := extractDirectPathFromURL(url)
+
+		// Create a downloader that implements DownloadableMessage
+		var waMediaType whatsmeow.MediaType
+		switch mediaType {
+		case "image":
+			waMediaType = whatsmeow.MediaImage
+		case "video":
+			waMediaType = whatsmeow.MediaVideo
+		case "audio":
+			waMediaType = whatsmeow.MediaAudio
+		case "document":
+			waMediaType = whatsmeow.MediaDocument
+		default:
+			return nil, fmt.Errorf("unsupported media type: %s", mediaType)
+		}
+
+		downloader := &MediaDownloader{
+			URL:           url,
+			DirectPath:    directPath,
+			MediaKey:      mediaKey,
+			FileLength:    fileLength,
+			FileSHA256:    fileSHA256,
+			FileEncSHA256: fileEncSHA256,
+			MediaType:     waMediaType,
+		}
+
+		return client.Download(ctx, downloader)
+	})
 	if err != nil {
-		return false, "", "", "", fmt.Errorf("failed to get absolute path: %v", err)
+		return false, "", "", "", fmt.Errorf("download attachment: %w", err)
 	}
-
-	// Check if file already exists
-	if _, err := os.Stat(localPath); err == nil {
-		// File exists, return it
-		return true, mediaType, filename, absPath, nil
-	}
-
-	// If we don't have all the media info we need, we can't download
-	if url == "" || len(mediaKey) == 0 || len(fileSHA256) == 0 || len(fileEncSHA256) == 0 || fileLength == 0 {
-		return false, "", "", "", fmt.Errorf("incomplete media information for download")
-	}
-
-	fmt.Printf("Attempting to download media for message %s in chat %s...\n", messageID, chatJID)
-
-	// Extract direct path from URL
-	directPath := extractDirectPathFromURL(url)
-
-	// Create a downloader that implements DownloadableMessage
-	var waMediaType whatsmeow.MediaType
-	switch mediaType {
-	case "image":
-		waMediaType = whatsmeow.MediaImage
-	case "video":
-		waMediaType = whatsmeow.MediaVideo
-	case "audio":
-		waMediaType = whatsmeow.MediaAudio
-	case "document":
-		waMediaType = whatsmeow.MediaDocument
-	default:
-		return false, "", "", "", fmt.Errorf("unsupported media type: %s", mediaType)
-	}
-
-	downloader := &MediaDownloader{
-		URL:           url,
-		DirectPath:    directPath,
-		MediaKey:      mediaKey,
-		FileLength:    fileLength,
-		FileSHA256:    fileSHA256,
-		FileEncSHA256: fileEncSHA256,
-		MediaType:     waMediaType,
-	}
-
-	// Download the media using whatsmeow client
-	mediaData, err := client.Download(context.Background(), downloader)
-	if err != nil {
-		return false, "", "", "", fmt.Errorf("failed to download media: %v", err)
-	}
-
-	// Save the downloaded media to file
-	if err := os.WriteFile(localPath, mediaData, 0644); err != nil {
-		return false, "", "", "", fmt.Errorf("failed to save media file: %v", err)
-	}
-
-	fmt.Printf("Successfully downloaded %s media to %s (%d bytes)\n", mediaType, absPath, len(mediaData))
-	return true, mediaType, filename, absPath, nil
+	return true, mediaType, filename, path, nil
 }
 
-// Extract direct path from a WhatsApp media URL
 func extractDirectPathFromURL(url string) string {
 	// The direct path is typically in the URL, we need to extract it
 	// Example URL: https://mmg.whatsapp.net/v/t62.7118-24/13812002_698058036224062_3424455886509161511_n.enc?ccb=11-4&oh=...
@@ -671,8 +636,20 @@ func extractDirectPathFromURL(url string) string {
 }
 
 // Start a REST API server to expose the WhatsApp client functionality
-func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port int) {
-	http.HandleFunc("/api/status", func(w http.ResponseWriter, r *http.Request) {
+func startRESTServer(store *os.Root, client *whatsmeow.Client, messageStore *MessageStore, port int) (string, func(), error) {
+	listener, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", port))
+	if err != nil {
+		return "", nil, err
+	}
+	host := listener.Addr().String()
+	token, removeToken, err := publishBridgeToken(filepath.Join(store.Name(), "bridge-auth"))
+	if err != nil {
+		listener.Close()
+		return "", nil, err
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/status", func(w http.ResponseWriter, r *http.Request) {
 		if !client.IsConnected() || !client.IsLoggedIn() {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
@@ -680,36 +657,30 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 		w.WriteHeader(http.StatusNoContent)
 	})
 
-	// Handler for sending messages
-	http.HandleFunc("/api/send", func(w http.ResponseWriter, r *http.Request) {
-		// Only allow POST requests
-		if r.Method != http.MethodPost {
-			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-
-		// Parse the request body
-		var req SendMessageRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	mux.HandleFunc("POST /api/send", requireBridgeToken(host, token, func(w http.ResponseWriter, r *http.Request) {
+		req, err := readSendRequest(w, r)
+		if err != nil {
+			var tooLarge *http.MaxBytesError
+			if errors.As(err, &tooLarge) {
+				http.Error(w, "Attachment exceeds the bridge upload limit", http.StatusRequestEntityTooLarge)
+				return
+			}
 			http.Error(w, "Invalid request format", http.StatusBadRequest)
 			return
 		}
-
 		// Validate request
 		if req.Recipient == "" {
 			http.Error(w, "Recipient is required", http.StatusBadRequest)
 			return
 		}
 
-		if req.Message == "" && req.MediaPath == "" {
-			http.Error(w, "Message or media path is required", http.StatusBadRequest)
+		if req.Message == "" && req.Filename == "" {
+			http.Error(w, "Message or attachment is required", http.StatusBadRequest)
 			return
 		}
 
-		fmt.Println("Received request to send message", req.Message, req.MediaPath)
-
 		// Send the message
-		success, message := sendWhatsAppMessage(client, req.Recipient, req.Message, req.MediaPath)
+		success, message := sendWhatsAppMessage(client, req.Recipient, req.Message, req.Filename, req.Media)
 		fmt.Println("Message sent", success, message)
 		// Set response headers
 		w.Header().Set("Content-Type", "application/json")
@@ -724,17 +695,11 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 			Success: success,
 			Message: message,
 		})
-	})
+	}))
 
-	// Handler for downloading media
-	http.HandleFunc("/api/download", func(w http.ResponseWriter, r *http.Request) {
-		// Only allow POST requests
-		if r.Method != http.MethodPost {
-			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-
+	mux.HandleFunc("POST /api/download", requireBridgeToken(host, token, func(w http.ResponseWriter, r *http.Request) {
 		// Parse the request body
+		r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
 		var req DownloadMediaRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "Invalid request format", http.StatusBadRequest)
@@ -748,7 +713,7 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 		}
 
 		// Download the media
-		success, mediaType, filename, path, err := downloadMedia(client, messageStore, req.MessageID, req.ChatJID)
+		success, mediaType, filename, path, err := downloadMedia(r.Context(), store, client, messageStore, req.MessageID, req.ChatJID)
 
 		// Set response headers
 		w.Header().Set("Content-Type", "application/json")
@@ -775,18 +740,61 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 			Filename: filename,
 			Path:     path,
 		})
-	})
+	}))
 
-	// Start the server
-	serverAddr := fmt.Sprintf("127.0.0.1:%d", port)
-	fmt.Printf("Starting REST API server on %s...\n", serverAddr)
-
-	// Run server in a goroutine so it doesn't block
+	server := &http.Server{
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		IdleTimeout:       30 * time.Second,
+	}
 	go func() {
-		if err := http.ListenAndServe(serverAddr, nil); err != nil {
+		if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			fmt.Printf("REST API server error: %v\n", err)
 		}
 	}()
+	return host, func() {
+		removeToken()
+		_ = server.Close()
+	}, nil
+}
+
+func readSendRequest(w http.ResponseWriter, r *http.Request) (SendMessageRequest, error) {
+	var req SendMessageRequest
+	contentType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil {
+		return req, err
+	}
+	switch contentType {
+	case "application/json":
+		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+		decoder := json.NewDecoder(r.Body)
+		decoder.DisallowUnknownFields()
+		err := decoder.Decode(&req)
+		return req, err
+	case "multipart/form-data":
+		const maxAttachmentBytes = 100 << 20
+		r.Body = http.MaxBytesReader(w, r.Body, maxAttachmentBytes+(64<<10))
+		if err := r.ParseMultipartForm(1 << 20); err != nil {
+			return req, err
+		}
+		defer r.MultipartForm.RemoveAll()
+		file, header, err := r.FormFile("attachment")
+		if err != nil {
+			return req, err
+		}
+		defer file.Close()
+		if header.Size > maxAttachmentBytes {
+			return req, &http.MaxBytesError{Limit: maxAttachmentBytes}
+		}
+		req.Recipient = r.PostForm.Get("recipient")
+		req.Message = r.PostForm.Get("message")
+		req.Filename = filepath.Base(header.Filename)
+		req.Media, err = io.ReadAll(file)
+		return req, err
+	default:
+		return req, fmt.Errorf("unsupported content type")
+	}
 }
 
 func main() {
@@ -802,7 +810,7 @@ func runBridge() int {
 	dbLog := waLog.Stdout("Database", "INFO", true)
 
 	// Create directory for database if it doesn't exist
-	if err := os.MkdirAll("store", 0755); err != nil {
+	if err := os.MkdirAll("store", 0700); err != nil {
 		logger.Errorf("Failed to create store directory: %v", err)
 		return 1
 	}
@@ -944,7 +952,20 @@ func runBridge() int {
 	fmt.Println("\n✓ Connected to WhatsApp! Type 'help' for commands.")
 
 	// Start REST API server
-	startRESTServer(client, messageStore, 8080)
+	store, err := os.OpenRoot("store")
+	if err != nil {
+		logger.Errorf("Failed to open bridge store: %v", err)
+		return 1
+	}
+	defer store.Close()
+	host, stopServer, err := startRESTServer(store, client, messageStore, 8080)
+	if err != nil {
+		logger.Errorf("Failed to start REST API: %v", err)
+		return 1
+	}
+	defer client.Disconnect()
+	defer stopServer()
+	logger.Infof("REST API listening on %s", host)
 
 	// Create a channel to keep the main goroutine alive
 	exitChan := make(chan os.Signal, 1)
@@ -956,8 +977,6 @@ func runBridge() int {
 	<-exitChan
 
 	fmt.Println("Disconnecting...")
-	// Disconnect client
-	client.Disconnect()
 	return 0
 }
 

@@ -57,7 +57,7 @@ Follow the instructions for the app you use. If you use both, complete both sect
 
 #### Claude Desktop
 
-1. [Download the Personal Messages extension](https://github.com/HansPeter-tenfifty/personal-messages/releases/download/v0.1.10/Personal-Messages.mcpb). Leave the file as `Personal-Messages.mcpb`.
+1. [Download the Personal Messages extension](https://github.com/HansPeter-tenfifty/personal-messages/releases/latest/download/Personal-Messages.mcpb). Leave the file as `Personal-Messages.mcpb`.
 2. Open **Claude → Settings → Desktop app** and click **Manage** beside **Extensions**.
 3. Open **Advanced settings → Install Extension**, select the downloaded file, and follow the prompts.
 4. Open a new chat and check **+ → Connectors** for **Personal Messages**.
