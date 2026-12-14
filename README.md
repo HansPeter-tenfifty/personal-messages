@@ -74,13 +74,13 @@ You can close Terminal. WhatsApp sync continues in the background.
 
 ## Add iMessage and SMS (optional)
 
-On macOS 14 or later, run this in Terminal and choose **Allow Reading** to enable Messages and contact names.
+On macOS 14 or later, run this in Terminal and choose **Allow Reading**. If macOS asks to access Contacts, allow it to resolve sender names.
 
 ```bash
 personal-messages setup-imessage
 ```
 
-Try this in a new chat in either app.
+Open a new chat in ChatGPT or Claude and allow Contacts if macOS asks again. macOS can grant Contacts access separately to each app. You can still read Messages if you decline Contacts access.
 
 > What did Alex send me on WhatsApp and iMessage? Show each app separately.
 

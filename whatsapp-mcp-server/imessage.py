@@ -1,10 +1,15 @@
 """Read macOS Messages through the bundled imsg executable."""
+from concurrent.futures import ThreadPoolExecutor
+from functools import cache
+from itertools import islice
 import json
 import os
 from pathlib import Path
 import platform
+import re
 import subprocess
 import sys
+from time import monotonic
 from typing import Any, Literal
 
 from whatsapp import phone_number, search_contacts
@@ -57,18 +62,53 @@ def setup_status() -> str:
     return "enabled" if CONTACT_NAMES.is_file() else "needs-contact-approval"
 
 
+@cache
+def request_native_contacts() -> bool:
+    """Ask macOS for Contacts access in the current host, without reading messages."""
+    env = os.environ.copy()
+    if sys.platform != "darwin" or "SSH_CONNECTION" in env or "SSH_CLIENT" in env:
+        return False
+
+    # The bundled helper only offers the native prompt with terminal stdin and
+    # without the opt-in that selects the on-disk AddressBook fallback.
+    env.pop("IMSG_CONTACTS_SOURCE", None)
+    try:
+        master, slave = os.openpty()
+        with os.fdopen(master, "rb"), os.fdopen(slave, "rb") as terminal:
+            result = subprocess.run(
+                [str(IMSG), "nickname", "--local", "--address=contacts-check@example.invalid", "--json"],
+                stdin=terminal, capture_output=True, text=True, timeout=30, check=False, env=env,
+            )
+        if result.returncode == 0:
+            status = json.loads(result.stdout)
+            return isinstance(status, dict) and status.get("contacts_unavailable") is False
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        pass
+    return False
+
+
+def prepare_contact_lookup() -> None:
+    if available() and CONSENT.is_file() and CONTACT_NAMES.is_file():
+        request_native_contacts()
+
+
 def read(command: Literal["chats", "history", "search"], *args: str) -> list[dict[str, Any]]:
     if not available():
         raise RuntimeError("Apple Messages requires the packaged macOS bridge.")
     if not CONSENT.is_file():
         raise RuntimeError(SETUP)
     env = os.environ.copy()
-    if CONTACT_NAMES.is_file():
+    names_enabled = CONTACT_NAMES.is_file()
+    if names_enabled:
         env["IMSG_CONTACTS_SOURCE"] = "addressbook"
+    else:
+        env.pop("IMSG_CONTACTS_SOURCE", None)
+        if command in ("chats", "history"):
+            args = (*args, "--no-contacts")
     try:
         result = subprocess.run(
             [str(IMSG), command, *args, "--json"],
-            capture_output=True, text=True, timeout=30, check=False, env=env,
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30, check=False, env=env,
         )
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError("Apple Messages did not respond in time.") from exc
@@ -77,7 +117,98 @@ def read(command: Literal["chats", "history", "search"], *args: str) -> list[dic
         if any(word in error for word in ("access", "permission", "unable to open database")):
             raise RuntimeError(PERMISSIONS)
         raise RuntimeError("Apple Messages could not run the requested read.")
-    return [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
+    rows = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
+    if not names_enabled and command == "search":
+        # The installed imsg search command cannot turn off contact resolution.
+        # Keep names out of the result if the user disabled this integration.
+        for row in rows:
+            for field in ("sender_name", "contact_name", "display_name"):
+                row.pop(field, None)
+    return rows
+
+
+def danish_contact_candidates(handle: str) -> tuple[str, ...]:
+    """Retry explicit Danish handles using common local address-book formats."""
+    value = handle.strip()
+    number = phone_number(value)
+    if not number:
+        return ()
+    if value.startswith("+") and number.startswith("45") and len(number) == 10:
+        digits = number[2:]
+    elif number.startswith("0045") and len(number) == 12:
+        digits = number[4:]
+    else:
+        return ()
+    pairs = [digits[offset:offset + 2] for offset in range(0, 8, 2)]
+    return (
+        " ".join(pairs),
+        digits,
+        "-".join(pairs),
+        ".".join(pairs),
+        f"{digits[:4]} {digits[4:]}",
+        f"{digits[:2]} {digits[2:5]} {digits[5:]}",
+        f"{digits[:4]}-{digits[4:]}",
+        f"{digits[:4]}.{digits[4:]}",
+    )
+
+
+def fill_danish_contact_names(
+    rows: list[dict[str, Any]], *, sender_names: bool = False,
+) -> list[dict[str, Any]]:
+    """Reuse imsg's local Contacts lookup for labels it couldn't resolve on the first pass."""
+    if not CONTACT_NAMES.is_file() or not available():
+        return rows
+    handle_field, name_field = ("sender", "sender_name") if sender_names else ("identifier", "contact_name")
+    unresolved = [
+        row for row in rows
+        if row.get(handle_field) and not row.get(name_field) and (
+            not row.get("is_from_me") if sender_names
+            else not row.get("is_group") and chat_name(row) == "Unknown contact"
+        )
+    ]
+    names: dict[str, str] = {}
+    env = {**os.environ, "IMSG_CONTACTS_SOURCE": "addressbook"}
+    deadline = monotonic() + 4
+
+    def lookup(candidates: tuple[str, ...]) -> str | None:
+        matches: set[str] = set()
+        try:
+            for candidate in candidates:
+                remaining = deadline - monotonic()
+                if remaining <= 0:
+                    return None
+                result = subprocess.run(
+                    [str(IMSG), "nickname", "--local", f"--address={candidate}", "--json"],
+                    stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                    timeout=remaining, check=True, env=env,
+                )
+                match = json.loads(result.stdout)
+                if not isinstance(match, dict) or match.get("contacts_unavailable"):
+                    return None
+                name = match.get("local_contact_name")
+                if isinstance(name, str) and name.strip():
+                    matches.add(name.strip())
+                if len(matches) > 1:
+                    return None
+        except (OSError, ValueError, subprocess.SubprocessError):
+            # An incomplete lookup cannot rule out conflicting names.
+            return None
+        return next(iter(matches), None)
+
+    # Give the first few contacts the same time budget. Keep the queue bounded
+    # even when searching thousands of chats, and isolate failures per handle.
+    handles = dict.fromkeys(row[handle_field] for row in unresolved)
+    pending = iter((h, variants) for h in handles if (variants := danish_contact_candidates(h)))
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        while monotonic() < deadline and (batch := list(islice(pending, 3))):
+            jobs = {handle: pool.submit(lookup, variants) for handle, variants in batch}
+            for handle, job in jobs.items():
+                if name := job.result():
+                    names[handle] = name
+    for row in unresolved:
+        if name := names.get(row[handle_field]):
+            row[name_field] = name
+    return rows
 
 
 def chat_rows() -> list[dict[str, Any]]:
@@ -130,8 +261,9 @@ def missing_match(chats: list[dict[str, Any]]) -> ValueError:
 
 
 def list_chats(limit: int, query: str | None = None, page: int = 0) -> list[dict[str, Any]]:
+    prepare_contact_lookup()
     if query:
-        chats = chat_rows()
+        chats = fill_danish_contact_names(chat_rows())
         people = matching_people(chats, query)
         rows = []
         for chat in chats:
@@ -149,7 +281,7 @@ def list_chats(limit: int, query: str | None = None, page: int = 0) -> list[dict
         rows.sort(key=lambda row: bool(row.get("is_group")))
         rows = rows[page * limit:(page + 1) * limit]
     else:
-        rows = read("chats", "--limit", str((page + 1) * limit))[page * limit:]
+        rows = fill_danish_contact_names(read("chats", "--limit", str((page + 1) * limit))[page * limit:])
     return [
         {
             "chat_id": row["id"],
@@ -166,10 +298,11 @@ def list_messages(
     *, query: str | None, chat_id: int | None, after: str | None, before: str | None, limit: int,
     person: str | None = None, page: int = 0,
 ) -> list[dict[str, Any]]:
+    prepare_contact_lookup()
     if person:
         if chat_id is not None or query is not None:
             raise ValueError("Use a sender name or phone number without chat_id or query.")
-        chats = chat_rows()
+        chats = fill_danish_contact_names(chat_rows())
         people = matching_people(chats, person)
         if len(people) > 1:
             raise ValueError("Multiple contacts match. Use a full name or phone number.")
@@ -206,7 +339,7 @@ def list_messages(
         if after is not None or before is not None:
             raise ValueError("Use chat_id or person with after or before to read Apple Messages in a date range.")
         rows = read("search", "--query=" + query, "--limit", str(limit))
-    return [message_summary(row) for row in rows]
+    return [message_summary(row) for row in fill_danish_contact_names(rows, sender_names=True)]
 
 
 def history_args(chat_id: int, after: str | None, before: str | None, limit: int) -> list[str]:
@@ -232,11 +365,20 @@ def contacts_for_whatsapp() -> dict[str, str]:
     }
 
 
+def sender_label(handle: str | None) -> str | None:
+    """Preserve alphanumeric SMS sender IDs without exposing phones or email."""
+    if handle and re.fullmatch(r"[A-Za-z0-9 .&_-]{1,11}", handle) and re.search(r"[A-Za-z]", handle):
+        return handle
+    return None
+
+
 def chat_name(row: dict[str, Any]) -> str:
     name = row.get("contact_name") or row.get("display_name") or row.get("chat_name")
     if name and name not in (row.get("identifier"), row.get("chat_identifier")):
         return name
-    return "Unnamed group" if row.get("is_group") else "Unknown contact"
+    if row.get("is_group"):
+        return "Unnamed group"
+    return sender_label(row.get("identifier") or row.get("chat_identifier")) or "Unknown contact"
 
 
 def message_summary(row: dict[str, Any]) -> dict[str, Any]:
@@ -248,7 +390,9 @@ def message_summary(row: dict[str, Any]) -> dict[str, Any]:
     message["chat_name"] = chat_name(row)
     message["content"] = row.get("text")
     message["timestamp"] = row.get("created_at")
-    message["sender"] = "You" if row.get("is_from_me") else row.get("sender_name") or "Unknown sender"
+    message["sender"] = "You" if row.get("is_from_me") else (
+        row.get("sender_name") or sender_label(row.get("sender")) or "Unknown sender"
+    )
     return message
 
 
@@ -267,7 +411,15 @@ def main(operation: str) -> None:
     elif operation == "status":
         print(setup_status())
     elif enable():
-        print("Apple Messages and contact-name lookup enabled. " + PERMISSIONS)
+        if request_native_contacts():
+            print("Apple Messages reading and native Contacts lookup are enabled.")
+        else:
+            print("Apple Messages reading is enabled. Native Contacts access was not confirmed.")
+        print(PERMISSIONS)
+        print(
+            "When you first read Messages in ChatGPT or Claude, allow Contacts if macOS asks again. "
+            "Each app can have a separate permission."
+        )
     elif CONSENT.is_file():
         print("Apple Messages reading is still enabled. Local contact-name lookup remains disabled.")
     else:
