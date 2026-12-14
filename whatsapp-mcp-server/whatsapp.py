@@ -1,3 +1,4 @@
+import logging
 import re
 import sqlite3
 from contextlib import closing
@@ -8,13 +9,12 @@ from typing import Optional, List, Tuple
 import os.path
 from pydantic import BaseModel
 import requests
-import json
 import audio
 
 MESSAGES_DB_PATH = os.environ.get("WHATSAPP_MESSAGES_DB") or os.path.join(
     os.path.dirname(os.path.abspath(__file__)), '..', 'whatsapp-bridge', 'store', 'messages.db'
 )
-WHATSAPP_API_BASE_URL = "http://localhost:8080/api"
+WHATSAPP_API_BASE_URL = "http://127.0.0.1:8080/api"
 
 @dataclass
 class Message:
@@ -371,6 +371,9 @@ def list_chats(
     include_last_message: bool = True,
     sort_by: str = "last_active",
     address_names: dict[str, str] | None = None,
+    *,
+    chat_jid: str | None = None,
+    contact_jid: str | None = None,
 ) -> List[Chat]:
     """Get chats matching the specified criteria."""
     preview_columns = (
@@ -396,7 +399,18 @@ def list_chats(
         """)
 
     params: list[str | int] = []
-    if query:
+    if chat_jid is not None:
+        query_parts.append("WHERE chats.jid = ?")
+        params.append(chat_jid)
+    elif contact_jid is not None:
+        query_parts.append("""
+            WHERE chats.jid = ? OR EXISTS (
+                SELECT 1 FROM messages AS membership
+                WHERE membership.chat_jid = chats.jid AND membership.sender IN (?, ?)
+            )
+        """)
+        params.extend([contact_jid, contact_jid, contact_jid.split("@", 1)[0]])
+    elif query:
         with closing(sqlite3.connect(MESSAGES_DB_PATH)) as conn:
             identities = {jid for (jid,) in conn.execute("SELECT jid FROM chats")}
         matches = matching_names(identities, query, address_names)
@@ -594,54 +608,8 @@ def search_contacts(query: str, address_names: dict[str, str] | None = None) -> 
 
 
 def get_contact_chats(jid: str, limit: int = 20, page: int = 0) -> List[Chat]:
-    """Get all chats involving the contact.
-    
-    Args:
-        jid: The contact's JID to search for
-        limit: Maximum number of chats to return (default 20)
-        page: Page number for pagination (default 0)
-    """
-    try:
-        conn = sqlite3.connect(MESSAGES_DB_PATH)
-        cursor = conn.cursor()
-        
-        cursor.execute("""
-            SELECT DISTINCT
-                c.jid,
-                c.name,
-                c.last_message_time,
-                m.content as last_message,
-                m.sender as last_sender,
-                m.is_from_me as last_is_from_me
-            FROM chats c
-            JOIN messages m ON c.jid = m.chat_jid
-            WHERE m.sender = ? OR c.jid = ?
-            ORDER BY c.last_message_time DESC
-            LIMIT ? OFFSET ?
-        """, (jid, jid, limit, page * limit))
-        
-        chats = cursor.fetchall()
-        
-        result = []
-        for chat_data in chats:
-            chat = Chat(
-                jid=chat_data[0],
-                name=chat_data[1],
-                last_message_time=datetime.fromisoformat(chat_data[2]) if chat_data[2] else None,
-                last_message=chat_data[3],
-                last_sender=chat_data[4],
-                last_is_from_me=chat_data[5]
-            )
-            result.append(chat)
-            
-        return result
-        
-    except sqlite3.Error as e:
-        print(f"Database error: {e}")
-        return []
-    finally:
-        if 'conn' in locals():
-            conn.close()
+    """Get one row per chat involving the contact."""
+    return list_chats(limit=limit, page=page, contact_jid=jid)
 
 
 def get_last_interaction(jid: str) -> str:
@@ -694,235 +662,122 @@ def get_last_interaction(jid: str) -> str:
 
 
 def get_chat(chat_jid: str, include_last_message: bool = True) -> Optional[Chat]:
-    """Get chat metadata by JID."""
-    try:
-        conn = sqlite3.connect(MESSAGES_DB_PATH)
-        cursor = conn.cursor()
-        
-        query = """
-            SELECT 
-                c.jid,
-                c.name,
-                c.last_message_time,
-                m.content as last_message,
-                m.sender as last_sender,
-                m.is_from_me as last_is_from_me
-            FROM chats c
-        """
-        
-        if include_last_message:
-            query += """
-                LEFT JOIN messages m ON c.jid = m.chat_jid 
-                AND c.last_message_time = m.timestamp
-            """
-            
-        query += " WHERE c.jid = ?"
-        
-        cursor.execute(query, (chat_jid,))
-        chat_data = cursor.fetchone()
-        
-        if not chat_data:
-            return None
-            
-        return Chat(
-            jid=chat_data[0],
-            name=chat_data[1],
-            last_message_time=datetime.fromisoformat(chat_data[2]) if chat_data[2] else None,
-            last_message=chat_data[3],
-            last_sender=chat_data[4],
-            last_is_from_me=chat_data[5]
-        )
-        
-    except sqlite3.Error as e:
-        print(f"Database error: {e}")
-        return None
-    finally:
-        if 'conn' in locals():
-            conn.close()
+    """Get chat metadata by exact JID."""
+    chats = list_chats(limit=1, include_last_message=include_last_message, chat_jid=chat_jid)
+    return chats[0] if chats else None
 
 
 def get_direct_chat_by_contact(sender_phone_number: str) -> Optional[Chat]:
-    """Get chat metadata by sender phone number."""
-    try:
-        conn = sqlite3.connect(MESSAGES_DB_PATH)
-        cursor = conn.cursor()
-        
-        cursor.execute("""
-            SELECT 
-                c.jid,
-                c.name,
-                c.last_message_time,
-                m.content as last_message,
-                m.sender as last_sender,
-                m.is_from_me as last_is_from_me
-            FROM chats c
-            LEFT JOIN messages m ON c.jid = m.chat_jid 
-                AND c.last_message_time = m.timestamp
-            WHERE c.jid LIKE ? AND c.jid NOT LIKE '%@g.us'
-            LIMIT 1
-        """, (f"%{sender_phone_number}%",))
-        
-        chat_data = cursor.fetchone()
-        
-        if not chat_data:
-            return None
-            
-        return Chat(
-            jid=chat_data[0],
-            name=chat_data[1],
-            last_message_time=datetime.fromisoformat(chat_data[2]) if chat_data[2] else None,
-            last_message=chat_data[3],
-            last_sender=chat_data[4],
-            last_is_from_me=chat_data[5]
-        )
-        
-    except sqlite3.Error as e:
-        print(f"Database error: {e}")
+    """Get the direct chat for an exact phone number or a verified linked ID."""
+    number = phone_number(sender_phone_number)
+    if number is None:
         return None
-    finally:
-        if 'conn' in locals():
-            conn.close()
+
+    if chat := get_chat(f"{number}@s.whatsapp.net"):
+        return chat
+
+    for contact in search_contacts(number):
+        if contact.phone_number == number:
+            return get_chat(contact.jid)
+    return None
+
+def bridge_post(
+    endpoint: str,
+    payload: dict[str, str],
+    attachment: Path | None = None,
+) -> requests.Response:
+    token_path = Path(MESSAGES_DB_PATH).parent / "bridge-auth" / "token"
+    try:
+        token = token_path.read_text(encoding="ascii")
+    except (OSError, UnicodeError) as exc:
+        raise RuntimeError("Start or update the WhatsApp bridge to enable authenticated requests.") from exc
+    if not re.fullmatch(r"[a-f0-9]{64}", token):
+        raise RuntimeError("The bridge authentication file is invalid. Restart the WhatsApp bridge.")
+
+    with requests.Session() as session:
+        session.trust_env = False
+        session.headers["Authorization"] = f"Bearer {token}"
+        url = f"{WHATSAPP_API_BASE_URL}/{endpoint}"
+        if attachment is None:
+            return session.post(url, json=payload, timeout=(3, 120), allow_redirects=False)
+        with attachment.open("rb") as file:
+            limit = 100 * 1024 * 1024
+            contents = file.read(limit + 1)
+        if len(contents) > limit:
+            raise ValueError("Attachment exceeds the bridge upload limit.")
+        return session.post(
+            url,
+            data=payload,
+            files={"attachment": (attachment.name, contents)},
+            timeout=(3, 120),
+            allow_redirects=False,
+        )
+
+
+def send_to_bridge(
+    recipient: str,
+    message: str = "",
+    attachment: Path | None = None,
+) -> Tuple[bool, str]:
+    try:
+        response = bridge_post("send", {"recipient": recipient, "message": message}, attachment)
+        if response.status_code == 401:
+            return False, "The WhatsApp bridge rejected authentication. Restart the bridge and try again."
+        if response.status_code == 200 or response.headers.get("Content-Type") == "application/json":
+            result = response.json()
+            return result.get("success", False), result.get("message", "Unknown response")
+        return False, f"Error: HTTP {response.status_code} - {response.text}"
+    except (OSError, RuntimeError, ValueError, requests.RequestException) as exc:
+        return False, str(exc)
+
 
 def send_message(recipient: str, message: str) -> Tuple[bool, str]:
-    try:
-        # Validate input
-        if not recipient:
-            return False, "Recipient must be provided"
-        
-        url = f"{WHATSAPP_API_BASE_URL}/send"
-        payload = {
-            "recipient": recipient,
-            "message": message,
-        }
-        
-        response = requests.post(url, json=payload)
-        
-        # Check if the request was successful
-        if response.status_code == 200:
-            result = response.json()
-            return result.get("success", False), result.get("message", "Unknown response")
-        else:
-            return False, f"Error: HTTP {response.status_code} - {response.text}"
-            
-    except requests.RequestException as e:
-        return False, f"Request error: {str(e)}"
-    except json.JSONDecodeError:
-        return False, f"Error parsing response: {response.text}"
-    except Exception as e:
-        return False, f"Unexpected error: {str(e)}"
+    if not recipient:
+        return False, "Recipient must be provided"
+    return send_to_bridge(recipient, message)
+
 
 def send_file(recipient: str, media_path: str) -> Tuple[bool, str]:
-    try:
-        # Validate input
-        if not recipient:
-            return False, "Recipient must be provided"
-        
-        if not media_path:
-            return False, "Media path must be provided"
-        
-        if not os.path.isfile(media_path):
-            return False, f"Media file not found: {media_path}"
-        
-        url = f"{WHATSAPP_API_BASE_URL}/send"
-        payload = {
-            "recipient": recipient,
-            "media_path": media_path
-        }
-        
-        response = requests.post(url, json=payload)
-        
-        # Check if the request was successful
-        if response.status_code == 200:
-            result = response.json()
-            return result.get("success", False), result.get("message", "Unknown response")
-        else:
-            return False, f"Error: HTTP {response.status_code} - {response.text}"
-            
-    except requests.RequestException as e:
-        return False, f"Request error: {str(e)}"
-    except json.JSONDecodeError:
-        return False, f"Error parsing response: {response.text}"
-    except Exception as e:
-        return False, f"Unexpected error: {str(e)}"
+    if not recipient:
+        return False, "Recipient must be provided"
+    if not media_path:
+        return False, "Media path must be provided"
+    attachment = Path(media_path)
+    if not attachment.is_file():
+        return False, f"Media file not found: {media_path}"
+    return send_to_bridge(recipient, attachment=attachment)
+
 
 def send_audio_message(recipient: str, media_path: str) -> Tuple[bool, str]:
+    if not recipient:
+        return False, "Recipient must be provided"
+    if not media_path:
+        return False, "Media path must be provided"
+    attachment = Path(media_path)
+    if not attachment.is_file():
+        return False, f"Media file not found: {media_path}"
+    if media_path.endswith(".ogg"):
+        return send_to_bridge(recipient, attachment=attachment)
     try:
-        # Validate input
-        if not recipient:
-            return False, "Recipient must be provided"
-        
-        if not media_path:
-            return False, "Media path must be provided"
-        
-        if not os.path.isfile(media_path):
-            return False, f"Media file not found: {media_path}"
+        converted = Path(audio.convert_to_opus_ogg_temp(media_path))
+    except (OSError, RuntimeError) as exc:
+        return False, f"Error converting file to opus ogg: {exc}"
+    try:
+        return send_to_bridge(recipient, attachment=converted)
+    finally:
+        converted.unlink(missing_ok=True)
 
-        if not media_path.endswith(".ogg"):
-            try:
-                media_path = audio.convert_to_opus_ogg_temp(media_path)
-            except Exception as e:
-                return False, f"Error converting file to opus ogg. You likely need to install ffmpeg: {str(e)}"
-        
-        url = f"{WHATSAPP_API_BASE_URL}/send"
-        payload = {
-            "recipient": recipient,
-            "media_path": media_path
-        }
-        
-        response = requests.post(url, json=payload)
-        
-        # Check if the request was successful
-        if response.status_code == 200:
-            result = response.json()
-            return result.get("success", False), result.get("message", "Unknown response")
-        else:
-            return False, f"Error: HTTP {response.status_code} - {response.text}"
-            
-    except requests.RequestException as e:
-        return False, f"Request error: {str(e)}"
-    except json.JSONDecodeError:
-        return False, f"Error parsing response: {response.text}"
-    except Exception as e:
-        return False, f"Unexpected error: {str(e)}"
 
 def download_media(message_id: str, chat_jid: str) -> Optional[str]:
-    """Download media from a message and return the local file path.
-    
-    Args:
-        message_id: The ID of the message containing the media
-        chat_jid: The JID of the chat containing the message
-    
-    Returns:
-        The local file path if download was successful, None otherwise
-    """
+    """Download a WhatsApp attachment and return its local path."""
     try:
-        url = f"{WHATSAPP_API_BASE_URL}/download"
-        payload = {
-            "message_id": message_id,
-            "chat_jid": chat_jid
-        }
-        
-        response = requests.post(url, json=payload)
-        
+        response = bridge_post("download", {"message_id": message_id, "chat_jid": chat_jid})
         if response.status_code == 200:
             result = response.json()
             if result.get("success", False):
-                path = result.get("path")
-                print(f"Media downloaded successfully: {path}")
-                return path
-            else:
-                print(f"Download failed: {result.get('message', 'Unknown error')}")
-                return None
+                return result.get("path")
         else:
-            print(f"Error: HTTP {response.status_code} - {response.text}")
-            return None
-            
-    except requests.RequestException as e:
-        print(f"Request error: {str(e)}")
-        return None
-    except json.JSONDecodeError:
-        print(f"Error parsing response: {response.text}")
-        return None
-    except Exception as e:
-        print(f"Unexpected error: {str(e)}")
-        return None
+            logging.getLogger(__name__).warning("WhatsApp download failed with HTTP %s", response.status_code)
+    except (RuntimeError, ValueError, requests.RequestException) as exc:
+        logging.getLogger(__name__).warning("WhatsApp download failed: %s", exc)
+    return None

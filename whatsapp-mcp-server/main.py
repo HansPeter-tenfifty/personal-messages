@@ -1,8 +1,8 @@
 from datetime import datetime
-from typing import List, Dict, Any, Literal, Optional
+from typing import Annotated, List, Dict, Any, Literal, Optional
 from mcp.server.fastmcp import FastMCP
 from mcp.types import TextContent
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 import imessage
 from whatsapp import (
     chat_display_names,
@@ -44,6 +44,12 @@ class BridgeServer(FastMCP):
 mcp = BridgeServer("personal-messages")
 
 MessageType = Literal["whatsapp", "imessage"]
+MAX_PAGE_SIZE = 100
+# SQLite requires a signed 64-bit offset. Apple Messages also uses (page + 1) * limit.
+MAX_PAGE = (2**63 - 1) // MAX_PAGE_SIZE - 1
+PageSize = Annotated[int, Field(ge=1, le=MAX_PAGE_SIZE)]
+PageIndex = Annotated[int, Field(ge=0, le=MAX_PAGE)]
+ContextSize = Annotated[int, Field(ge=0, le=MAX_PAGE_SIZE)]
 
 @mcp.tool()
 def search_contacts(query: str) -> List[Dict[str, Any]]:
@@ -62,11 +68,11 @@ def list_messages(
     sender_phone_number: Optional[str] = None,
     chat_jid: Optional[str] = None,
     query: Optional[str] = None,
-    limit: int = 20,
-    page: int = 0,
+    limit: PageSize = 20,
+    page: PageIndex = 0,
     include_context: bool = True,
-    context_before: int = 1,
-    context_after: int = 1,
+    context_before: ContextSize = 1,
+    context_after: ContextSize = 1,
     type: MessageType = "whatsapp",
     chat_id: int | None = None,
     person: str | None = None,
@@ -79,11 +85,11 @@ def list_messages(
         sender_phone_number: Sender phone number including country code for either service
         chat_jid: WhatsApp-only chat filter
         query: Search message text. For iMessage, searches all chats and is used without chat_id
-        limit: Maximum number of messages to return (default 20)
+        limit: Number of messages to return, from 1 to 100 (default 20)
         page: Page number for WhatsApp or an Apple Messages person lookup (default 0)
         include_context: WhatsApp-only option to include nearby messages (default True)
-        context_before: WhatsApp-only number of messages before each match (default 1)
-        context_after: WhatsApp-only number of messages after each match (default 1)
+        context_before: WhatsApp-only context before each match, from 0 to 100 messages (default 1)
+        context_after: WhatsApp-only context after each match, from 0 to 100 messages (default 1)
         type: Use "whatsapp" (default) or "imessage" (includes SMS on this Mac)
         chat_id: Apple Messages chat ID from list_chats(type="imessage"). Use this, query, or person
         person: Sender name or full phone number. Returns incoming messages from one person
@@ -133,17 +139,17 @@ class ChatSummary(BaseModel):
 @mcp.tool()
 def list_chats(
     query: Optional[str] = None,
-    limit: int = 20,
-    page: int = 0,
+    limit: PageSize = 20,
+    page: PageIndex = 0,
     include_last_message: bool = True,
-    sort_by: str = "last_active",
+    sort_by: Literal["last_active", "name"] = "last_active",
     type: MessageType = "whatsapp",
 ) -> list[ChatSummary] | list[dict[str, Any]]:
     """List chats from WhatsApp or Apple Messages. Present chats and senders by name.
     
     Args:
         query: Search chats by contact name, phone number or group name. Also accepts a WhatsApp JID
-        limit: Maximum number of chats to return (default 20)
+        limit: Number of chats to return, from 1 to 100 (default 20)
         page: Page number (default 0)
         include_last_message: WhatsApp-only last message preview (default True)
         sort_by: Sort by "last_active" (default) or, for WhatsApp, "name"
@@ -214,12 +220,12 @@ def get_direct_chat_by_contact(sender_phone_number: str) -> Dict[str, Any]:
     return chat
 
 @mcp.tool()
-def get_contact_chats(jid: str, limit: int = 20, page: int = 0) -> List[Dict[str, Any]]:
+def get_contact_chats(jid: str, limit: PageSize = 20, page: PageIndex = 0) -> List[Dict[str, Any]]:
     """Get all WhatsApp chats involving the contact.
     
     Args:
         jid: The contact's JID to search for
-        limit: Maximum number of chats to return (default 20)
+        limit: Number of chats to return, from 1 to 100 (default 20)
         page: Page number for pagination (default 0)
     """
     chats = whatsapp_get_contact_chats(jid, limit, page)
@@ -238,8 +244,8 @@ def get_last_interaction(jid: str) -> str:
 @mcp.tool()
 def get_message_context(
     message_id: str,
-    before: int = 5,
-    after: int = 5
+    before: ContextSize = 5,
+    after: ContextSize = 5
 ) -> Dict[str, Any]:
     """Get context around a specific WhatsApp message.
     
