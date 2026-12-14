@@ -446,7 +446,7 @@ wheels = [
 
 [[package]]
 name = "personal-messages"
-version = "0.1.11"
+version = "0.1.12"
 source = { virtual = "." }
 dependencies = [
     { name = "httpx" },

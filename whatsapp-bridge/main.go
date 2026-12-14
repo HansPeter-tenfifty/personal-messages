@@ -889,14 +889,20 @@ func runBridge() int {
 		for evt := range qrChan {
 			if evt.Event == "code" {
 				fmt.Println("\nScan this QR code with your WhatsApp app:")
+				const qrImagePath = "store/pairing-qr.png"
 				code, err := qr.Encode(evt.Code, qr.L)
 				if err != nil {
+					os.Remove(qrImagePath)
 					logger.Errorf("Failed to generate QR image: %v", err)
 				} else {
-					if err := os.WriteFile("store/pairing-qr.png", code.PNG(), 0644); err != nil {
+					if err := writePairingFile(qrImagePath, code.PNG()); err != nil {
+						os.Remove(qrImagePath)
 						logger.Errorf("Failed to write QR image: %v", err)
 					} else {
-						fmt.Println("QR image saved to store/pairing-qr.png")
+						absolutePath, err := filepath.Abs(qrImagePath)
+						if err == nil {
+							fmt.Printf("Open QR image: %s\n", absolutePath)
+						}
 					}
 					if err := os.WriteFile("store/pairing-code.txt", []byte(evt.Code), 0600); err != nil {
 						logger.Errorf("Failed to write QR pairing code: %v", err)
@@ -904,7 +910,7 @@ func runBridge() int {
 				}
 				var terminalQR bytes.Buffer
 				qrterminal.GenerateHalfBlock(evt.Code, qrterminal.L, &terminalQR)
-				if err := writePairingDisplay(terminalQR.Bytes()); err != nil {
+				if err := writePairingFile("store/pairing-display.txt", terminalQR.Bytes()); err != nil {
 					logger.Warnf("Could not update the pairing display: %v", err)
 				}
 				os.Stdout.Write(terminalQR.Bytes())
@@ -980,13 +986,13 @@ func runBridge() int {
 	return 0
 }
 
-func writePairingDisplay(display []byte) error {
-	file, err := os.CreateTemp("store", "pairing-display-*")
+func writePairingFile(path string, contents []byte) error {
+	file, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(file.Name())
-	_, writeErr := file.Write(display)
+	_, writeErr := file.Write(contents)
 	closeErr := file.Close()
 	if writeErr != nil {
 		return writeErr
@@ -994,7 +1000,7 @@ func writePairingDisplay(display []byte) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	return os.Rename(file.Name(), "store/pairing-display.txt")
+	return os.Rename(file.Name(), path)
 }
 
 // GetChatName determines the appropriate name for a chat based on JID and other info

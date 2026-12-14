@@ -38,7 +38,7 @@ brew install hanspeter-tenfifty/personal-messages/personal-messages
 personal-messages start
 ```
 
-On your phone, open **WhatsApp → Linked Devices → Link a Device**. Scan the QR code in Terminal. Wait for **WhatsApp is connected**. If you already paired this Mac, it reconnects automatically.
+On your phone, open **WhatsApp → Linked Devices → Link a Device**. Scan the QR code in Terminal, click the **Open QR image** path, or run the displayed `open` command in another terminal tab. Each refresh replaces the PNG at the same path. If the code expires while the image is open, close it and run the command again. Wait for **WhatsApp is connected**. If you already paired this Mac, it reconnects automatically.
 
 ### 4. Connect your desktop app
 

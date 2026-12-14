@@ -1,7 +1,7 @@
 {
   "manifest_version": "0.3",
   "name": "whatsapp-bridge",
-  "version": "0.1.11",
+  "version": "0.1.12",
   "display_name": "Personal Messages",
   "description": "Search WhatsApp and, on macOS, Apple Messages through your local bridge.",
   "author": {"name": "Hans Peter"},

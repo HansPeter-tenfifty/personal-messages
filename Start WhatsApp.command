@@ -85,8 +85,35 @@ install_service() {
     mv -f "$next_plist" "$plist"
 }
 
+show_pairing_image_path() {
+    local LC_ALL=C path="$1" uri='file://' byte value escaped index
+    if [[ -t 1 ]]; then
+        for ((index=0; index<${#path}; index++)); do
+            byte="${path:index:1}"
+            case "$byte" in
+                [a-zA-Z0-9._~/-]) uri+="$byte" ;;
+                *)
+                    printf -v value '%d' "'$byte"
+                    printf -v escaped '%%%02X' "$((value & 255))"
+                    uri+="$escaped"
+                    ;;
+            esac
+        done
+        printf 'Open QR image: \033]8;;%s\033\\%s\033]8;;\033\\\n' "$uri" "$path"
+    else
+        printf 'Open QR image: %s\n' "$path"
+    fi
+    printf 'Run in another terminal tab:\n'
+    if [[ "$path" == "$data_dir/store/pairing-qr.png" ]]; then
+        printf '%s\n' 'open "$HOME/Library/Application Support/WhatsApp Bridge/store/pairing-qr.png"'
+    else
+        printf 'open %q\n' "$path"
+    fi
+}
+
 show_pairing() {
     local qr_display="$working_dir/store/pairing-display.txt"
+    local qr_image="$working_dir/store/pairing-qr.png"
     local last_revision='' revision
     for ((attempt=0; attempt<150; attempt++)); do
         if is_connected; then
@@ -98,6 +125,10 @@ show_pairing() {
             if [[ "$revision" != "$last_revision" ]]; then
                 printf '\033[2J\033[HOn your phone, open WhatsApp → Linked Devices → Link a Device.\nScan the current QR code. It refreshes automatically.\n\n'
                 cat "$qr_display" 2>/dev/null || true
+                if [[ -s "$qr_image" ]]; then
+                    printf '\n'
+                    show_pairing_image_path "$qr_image"
+                fi
                 last_revision="$revision"
             fi
         elif [[ -n "$last_revision" ]]; then
