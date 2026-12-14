@@ -24,9 +24,11 @@ brew --version
 
 ### 2. Install Personal Messages
 
-In the same Terminal window, run this command.
+In the same Terminal window, run these commands.
 
 ```bash
+brew tap hanspeter-tenfifty/personal-messages
+brew trust --formula hanspeter-tenfifty/personal-messages/personal-messages
 brew install hanspeter-tenfifty/personal-messages/personal-messages
 ```
 
@@ -93,6 +95,8 @@ If you installed from the previous `hp2706/whatsapp` tap, switch to the new tap 
 ```bash
 whatsapp-bridge stop
 brew unlink whatsapp-bridge
+brew tap hanspeter-tenfifty/personal-messages
+brew trust --formula hanspeter-tenfifty/personal-messages/personal-messages
 brew install hanspeter-tenfifty/personal-messages/personal-messages
 personal-messages start
 ```
